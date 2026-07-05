@@ -1,0 +1,21 @@
+services:
+  browser:
+    build: ./docker
+    shm_size: "1gb" # Chromium 需要足够的共享内存，否则渲染大页面会崩
+    dns: # Docker 内嵌 DNS 转发在部分 macOS 环境下失效，显式指定
+      - 223.5.5.5
+      - 114.114.114.114
+    ports:
+      - "6080:6080" # noVNC 网页画面: http://localhost:6080/vnc.html
+      - "9223:9223" # CDP 控制端口（勿暴露到公网，无鉴权）
+    environment:
+      - SCREEN_W=1280
+      - SCREEN_H=800
+    volumes:
+      # 持久化 Chromium profile：登录态、cookie 在容器重启后仍在。
+      # 商家后台扫码登录一次后就不用反复登了。
+      - browser-profile:/home/browser/profile
+    restart: unless-stopped
+
+volumes:
+  browser-profile:

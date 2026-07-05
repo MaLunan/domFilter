@@ -1,0 +1,30 @@
+{
+  "name": "domfilter-controller",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "tsx src/demo.ts",
+    "record": "tsx src/record-ws.ts",
+    "watch:douyin": "tsx src/watch-douyin.ts",
+    "autoreply": "tsx src/auto-reply.ts",
+    "server": "tsx src/server.ts",
+    "typecheck": "tsc --noEmit",
+    "probe:selector": "tsx src/probe-selector.ts",
+    "autoreply:hybrid": "tsx src/auto-reply-hybrid.ts",
+    "console": "tsx src/console-server.ts"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "playwright-core": "^1.53.0",
+    "protobufjs": "^8.6.6",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.0.0",
+    "@types/ws": "^8.5.13",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}

@@ -1,0 +1,16 @@
+# 依赖
+node_modules/
+
+# 日志与运行产物
+*.log
+controller/*.jsonl
+controller/demo.png
+container-now.png
+
+# 浏览器 profile
+chrome-debug-profile/
+docker/profile/
+
+# 本地环境
+.DS_Store
+.claude/settings.local.json
