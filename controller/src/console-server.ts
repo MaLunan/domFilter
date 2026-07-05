@@ -10,7 +10,7 @@
  * 监听走容器(monitorCdpUrl)，真发走本机 Chrome(sendCdpUrl)——和 hybrid 一致。
  * dryRun/enabled 都能在网页里实时切换，无需重启。
  */
-import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, existsSync, copyFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import os from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -25,7 +25,11 @@ import { decodeFrame } from './douyin.js'
 const PORT = Number(process.env.CONSOLE_PORT ?? 3100)
 const __dir = path.dirname(fileURLToPath(import.meta.url))
 const cfgPath = path.resolve(__dir, '..', 'reply-rules.json')
+const examplePath = path.resolve(__dir, '..', 'reply-rules.example.json')
 const pubDir = path.resolve(__dir, '..', 'public')
+
+// 首次运行（如 clone 后）没有 reply-rules.json，就从模板复制一份，真实配置不进 git
+if (!existsSync(cfgPath) && existsSync(examplePath)) copyFileSync(examplePath, cfgPath)
 
 interface Rule {
   id: string

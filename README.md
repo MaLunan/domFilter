@@ -21,7 +21,21 @@
 └──────────────────────────────────────────────────────┘
 ```
 
-## 快速开始
+## 一键部署
+
+```bash
+cp .env.example .env          # 按需改分辨率/端口/默认直播间
+./run.sh "https://live.douyin.com/<房间号>"
+```
+
+`run.sh` 会：构建并启动浏览器容器 → 安装控制端依赖 → 首次从 `reply-rules.example.json`
+生成本地 `reply-rules.json`（含账号昵称等真实配置，已被 git 忽略）→ 启动网页控制台。
+
+启动后打开：
+- 控制台：`http://localhost:3100`
+- 实时画面：`http://localhost:6080/vnc.html?autoconnect=1&resize=scale`
+
+## 快速开始（手动分步）
 
 ```bash
 # 1. 启动浏览器容器

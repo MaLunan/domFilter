@@ -14,3 +14,7 @@ docker/profile/
 # 本地环境
 .DS_Store
 .claude/settings.local.json
+.env
+
+# 本地真实配置（含账号昵称/运行状态），只提交 reply-rules.example.json
+controller/reply-rules.json
