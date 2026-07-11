@@ -9,7 +9,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-RUN useradd -m -s /bin/bash browser
+# 预建 profile 目录并归属 browser：新建的命名卷会继承镜像里该目录的属主，
+# 避免卷首次挂载时变成 root:root 导致 Chromium 无权写（SingletonLock: Permission denied）
+RUN useradd -m -s /bin/bash browser \
+ && mkdir -p /home/browser/profile \
+ && chown -R browser:browser /home/browser
 
 COPY start.sh /start.sh
 RUN chmod +x /start.sh

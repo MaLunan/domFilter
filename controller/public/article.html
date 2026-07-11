@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>文章分发</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#252a34; --txt:#e6e8ec; --muted:#8b93a1;
+          --accent:#4a9eff; --danger:#e5534b; --ok:#3fb950; --soon:#d0a24a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.6 -apple-system,"PingFang SC",system-ui,sans-serif; background:var(--bg); color:var(--txt); }
+  .top { display:flex; align-items:center; gap:14px; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); }
+  .top h1 { font-size:15px; margin:0; font-weight:600; }
+  .back { color:var(--muted); text-decoration:none; font-size:13px; }
+  .back:hover { color:var(--accent); }
+  .wrap { max-width:860px; margin:0 auto; padding:22px 20px 60px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px 18px; margin-bottom:16px; }
+  section h2 { font-size:13px; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; margin:0 0 12px; }
+  .principles { display:grid; grid-template-columns:1fr 1fr; gap:8px 16px; font-size:12.5px; color:var(--muted); }
+  .principles b { color:var(--txt); }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; }
+  .chip { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--line); background:#0f1115;
+          border-radius:8px; padding:7px 12px; cursor:pointer; user-select:none; font-size:13px; }
+  .chip:hover { border-color:var(--accent); }
+  .chip.on { border-color:var(--accent); background:#16283f; }
+  .chip .soon { font-size:11px; color:var(--soon); }
+  .chip input { display:none; }
+  label.f { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
+  input[type=text], textarea { width:100%; background:#0f1115; border:1px solid var(--line); color:var(--txt);
+          border-radius:8px; padding:8px 10px; font:13px inherit; }
+  .row { display:flex; gap:8px; align-items:center; }
+  .row input { flex:1; }
+  button { cursor:pointer; border:1px solid var(--line); background:#222732; color:var(--txt); border-radius:8px; padding:8px 14px; font-size:13px; }
+  button:hover { border-color:var(--accent); }
+  .go { background:var(--ok); border-color:var(--ok); color:#06210f; font-weight:700; padding:10px 20px; font-size:14px; }
+  .mini { font-size:12px; color:var(--muted); }
+  .preview { background:#0f1115; border:1px solid var(--line); border-radius:8px; padding:10px 12px; font-size:12.5px; color:var(--muted); max-height:200px; overflow:auto; }
+  .preview :is(h1,h2,h3){ color:var(--txt); font-size:14px; margin:8px 0 4px; }
+  .preview p{ margin:6px 0; } .preview strong{ color:var(--txt); }
+  .preview pre{ background:#0b0d11; padding:6px 8px; border-radius:6px; overflow:auto; }
+  .preview img{ max-width:100%; } .preview blockquote{ border-left:3px solid var(--line); margin:6px 0; padding-left:10px; }
+  .res { border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:6px; font-size:13px; }
+  .res .n { font-weight:600; margin-right:8px; }
+  .res.ok { border-color:#204028; } .res.bad { border-color:#4a2626; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; }
+  .dot.g { background:var(--ok); } .dot.r { background:var(--danger); } .dot.y { background:var(--soon); }
+</style>
+</head>
+<body>
+  <div class="top">
+    <a href="/" class="back">← 入口</a>
+    <h1>📄 文章分发</h1>
+    <span class="mini" id="send-hint" style="margin-left:auto"></span>
+  </div>
+  <div class="wrap">
+    <section>
+      <h2>这是怎么工作的</h2>
+      <div class="principles">
+        <div>🔑 <b>用你自己的登录态</b>：复用发送端浏览器里已登录的账号，无需授权/密码。</div>
+        <div>🧩 <b>调平台官方接口</b>：正文注入走各平台编辑器同一套逻辑，与手动发布等价。</div>
+        <div>🔒 <b>数据不离开设备</b>：本机开源程序，HTML 在本机解析，请求浏览器→平台直发。</div>
+        <div>📝 <b>草稿优先</b>：默认只到草稿/预填，<b>绝不自动发布</b>，由你人工确认。</div>
+      </div>
+    </section>
+
+    <section>
+      <h2>发送端浏览器</h2>
+      <div class="row">
+        <button type="button" onclick="launchChrome()">🚀 启动本机 Chrome</button>
+        <button type="button" onclick="killChrome()">🛑 关闭</button>
+        <span class="mini" id="chrome-status" style="flex:2"></span>
+      </div>
+      <p class="mini" style="margin-top:8px">分发走本机 Chrome：能读本地 HTML、复用你已登录的平台。启动后请在该 Chrome 里登录要分发的平台（公众号/CSDN/掘金）。</p>
+    </section>
+
+    <section>
+      <h2>文章文件</h2>
+      <div class="row">
+        <input type="text" id="in-file" placeholder="点右侧「选择 HTML」，或粘贴本地 .html 路径" />
+        <button type="button" onclick="pickHtml()">📄 选择 HTML</button>
+      </div>
+      <p class="mini" style="margin-top:6px">选中后自动解析出标题 / 封面 / 正文；正文保留<b>完整 HTML 格式</b>，原样写入平台。</p>
+
+      <label class="f">标题（自动提取，可改）</label>
+      <input type="text" id="in-title" placeholder="标题" />
+      <label class="f">封面 <span class="mini" id="cover-info"></span></label>
+      <input type="text" id="in-cover" placeholder="解析到的封面（可留空）" />
+      <label class="f">正文预览（渲染自完整 HTML）<span class="mini" id="content-info"></span></label>
+      <div class="preview" id="content-preview">（选文件后显示）</div>
+    </section>
+
+    <section>
+      <h2>选择平台</h2>
+      <div class="chips" id="chips-article"></div>
+    </section>
+
+    <section>
+      <div class="row" style="justify-content:space-between">
+        <button class="go" onclick="distribute()">🚀 一键分发（到草稿）</button>
+        <span class="mini">只打开编辑器 + 预填，<b>不会自动发布</b></span>
+      </div>
+      <div id="results" style="margin-top:14px"></div>
+    </section>
+  </div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => (s ?? '').replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
+let dists = [];
+let contentHtml = '';
+let contentText = '';
+const selected = new Set();
+
+async function load() {
+  dists = (await (await fetch('/api/distributors')).json()).filter(d => d.kind === 'article');
+  const box = $('chips-article'); box.innerHTML = '';
+  dists.forEach(d => {
+    const el = document.createElement('label'); el.className = 'chip';
+    el.innerHTML = `<input type="checkbox" value="${d.id}"><span>${esc(d.name)}</span>${d.ready?'':'<span class="soon">接入中</span>'}`;
+    const cb = el.querySelector('input');
+    cb.onchange = () => { cb.checked ? selected.add(d.id) : selected.delete(d.id); el.classList.toggle('on', cb.checked); };
+    box.appendChild(el);
+  });
+  $('send-hint').textContent = '分发用本机 Chrome（能读本地 HTML）';
+}
+
+async function pickHtml() {
+  let r;
+  try { r = await (await fetch('/api/pick-html', { method:'POST' })).json(); }
+  catch (e) { return alert('选择失败：' + e.message); }
+  if (r.ok) { $('in-file').value = r.path; parse(); }
+  else if (!r.canceled) alert(r.reason || '选择失败');
+}
+
+async function parse() {
+  const filePath = $('in-file').value.trim();
+  if (!filePath) return;
+  $('content-preview').textContent = '解析中…';
+  const r = await (await fetch('/api/article/parse', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({ filePath }) })).json();
+  if (!r.ok) { $('content-preview').textContent = '❌ ' + (r.reason || '解析失败'); return; }
+  $('in-title').value = r.title || '';
+  $('in-cover').value = r.cover || '';
+  $('cover-info').textContent = r.cover ? '' : '（未解析到封面）';
+  contentHtml = r.contentHtml || '';
+  contentText = r.text || '';
+  $('content-info').textContent = `约 ${r.charCount} 字 · HTML ${contentHtml.length} 字符`;
+  // 直接渲染完整 HTML（证明格式已完整保留；发布时按原 HTML 写入平台）
+  $('content-preview').innerHTML = contentHtml || '（空）';
+}
+
+async function distribute() {
+  if (!selected.size) return alert('先勾选至少一个平台');
+  if (!contentHtml) return alert('先选一个 HTML 文件并解析出正文');
+  const ids = [...selected];
+  const title = $('in-title').value.trim();
+  const cover = $('in-cover').value.trim() || null;
+  if (!confirm(`将打开 ${ids.length} 个平台的编辑器并预填（草稿优先，不会自动发布）。继续？`)) return;
+  $('results').innerHTML = '<p class="mini">正在打开各平台编辑器…</p>';
+  let data;
+  try {
+    data = await (await fetch('/api/publish-article', {
+      method:'POST', headers:{'content-type':'application/json'},
+      body: JSON.stringify({ ids, title, contentHtml, text: contentText, cover, filePath: $('in-file').value.trim() }),
+    })).json();
+  } catch (e) { $('results').innerHTML = `<p class="mini">请求失败：${esc(e.message)}</p>`; return; }
+  if (!data.ok) { $('results').innerHTML = `<div class="res bad"><span class="dot r"></span>${esc(data.reason)}</div>`; return; }
+  $('results').innerHTML = data.results.map(r => {
+    const dot = r.filled ? 'g' : r.ok ? 'y' : 'r';
+    return `<div class="res ${r.ok?'ok':'bad'}"><span class="dot ${dot}"></span><span class="n">${esc(r.name)}</span>${esc(r.detail)}</div>`;
+  }).join('');
+}
+
+async function launchChrome() {
+  $('chrome-status').textContent = '正在启动本机 Chrome…';
+  let r; try { r = await (await fetch('/api/launch-chrome', { method:'POST' })).json(); }
+  catch (e) { $('chrome-status').textContent = '启动失败：' + e.message; return; }
+  $('chrome-status').textContent = r.ok ? (r.already ? '✅ 本机 Chrome 已在运行' : `✅ 已启动 ${r.bin||'Chrome'}`) + '，请在其中登录要分发的平台' : '❌ ' + (r.reason || '启动失败');
+}
+async function killChrome() {
+  if (!confirm('关闭本机调试 Chrome？只关带调试端口的那个，不影响你日常 Chrome。')) return;
+  const r = await (await fetch('/api/kill-chrome', { method:'POST' })).json();
+  $('chrome-status').textContent = r.killed ? '🛑 已关闭本机调试 Chrome' : 'ℹ️ 没有在跑的调试 Chrome';
+}
+
+load();
+</script>
+</body>
+</html>

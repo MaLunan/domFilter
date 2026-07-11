@@ -10,7 +10,7 @@
  * 可在 http://localhost:6080/vnc.html 围观页面；需要滑块验证时手动过一下。
  */
 import { connect } from './browser.js'
-import { decodeFrame } from './douyin.js'
+import { pickAdapter, frameFromEvent, douyin } from './platforms/index.js'
 import type { Page } from 'playwright-core'
 
 const url = process.argv[2]
@@ -20,46 +20,41 @@ if (!url) {
 }
 
 const ts = () => new Date().toLocaleTimeString('zh-CN')
+const adapter = pickAdapter(url) ?? douyin
 
 const { browser, page } = await connect((e) => {
-  if (e.type !== 'wsframe' || e.dir !== 'recv' || e.encoding !== 'binary') return
-  let msgs
-  try {
-    msgs = decodeFrame(e.base64 as string)
-  } catch {
-    return
-  }
-  for (const m of msgs) {
-    switch (m.method) {
-      case 'WebcastChatMessage':
+  const f = frameFromEvent(e)
+  if (!f || !(adapter.wantsFrame?.(f) ?? true)) return
+  for (const m of adapter.decodeFrame(f)) {
+    switch (m.kind) {
+      case 'chat':
         console.log(`[${ts()}] 💬 ${m.user}: ${m.content}`)
         break
-      case 'WebcastGiftMessage':
+      case 'gift':
         console.log(`[${ts()}] 🎁 ${m.user} ${m.content}`)
         break
-      case 'WebcastMemberMessage':
-        console.log(`[${ts()}] 🚪 ${m.user} 进入直播间`)
+      case 'enter':
+        console.log(`[${ts()}] 🚪 ${m.user} ${m.content ?? '进入直播间'}`)
         break
-      case 'WebcastSocialMessage':
-        console.log(`[${ts()}] ➕ ${m.user} 关注了主播`)
+      case 'follow':
+        console.log(`[${ts()}] ➕ ${m.user} ${m.content ?? '关注了主播'}`)
         break
-      case 'WebcastRoomUserSeqMessage':
+      case 'online':
         console.log(`[${ts()}] 👥 ${m.content}`)
         break
-      case 'WebcastLiveEcomGeneralMessage':
-        if (m.extra?.subType === 'ProductListRefreshMessage') {
-          console.log(`[${ts()}] 🛒 商品列表变动 —— 拉取当前在售商品...`)
-          void dumpProducts(page)
-        }
+      case 'ecom':
+        console.log(`[${ts()}] 🛒 ${m.content ?? '电商事件'}`)
+        // 抖音：商品列表变动时顺带拉一次当前在售商品
+        if (adapter.id === 'douyin' && m.extra?.subType === 'ProductListRefreshMessage') void dumpProducts(page)
         break
     }
   }
 })
 
-console.log(`连接直播间: ${url}`)
+console.log(`连接${adapter.name}直播间: ${url}`)
 await page.goto(url, { waitUntil: 'domcontentloaded' })
 console.log('开始监听（Ctrl+C 结束）...\n')
-await dumpProducts(page) // 进来先拉一次当前商品
+if (adapter.id === 'douyin') await dumpProducts(page) // 抖音：进来先拉一次当前商品
 
 // 通过页面上下文调用抖音自己的商品列表接口，天然带着已登录 cookie 和签名
 async function dumpProducts(page: Page): Promise<void> {

@@ -4,8 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "bash ../scripts/start-browser.sh && tsx src/console-server.ts",
     "demo": "tsx src/demo.ts",
     "record": "tsx src/record-ws.ts",
+    "watch": "tsx src/watch-douyin.ts",
     "watch:douyin": "tsx src/watch-douyin.ts",
     "autoreply": "tsx src/auto-reply.ts",
     "server": "tsx src/server.ts",

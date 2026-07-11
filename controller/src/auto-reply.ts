@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import type { Page } from 'playwright-core'
 import { connect } from './browser.js'
-import { decodeFrame } from './douyin.js'
+import { pickAdapter, frameFromEvent, douyin } from './platforms/index.js'
 
 interface Rule {
   id: string
@@ -44,6 +44,7 @@ if (!url) {
 const cfgPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'reply-rules.json')
 const cfg: Config = JSON.parse(readFileSync(cfgPath, 'utf8'))
 const S = cfg.settings
+const adapter = pickAdapter(url) ?? douyin
 
 const ts = () => new Date().toLocaleTimeString('zh-CN')
 const rand = (a: number, b: number) => a + Math.floor((b - a) * ((Date.now() % 997) / 997))
@@ -86,15 +87,10 @@ async function sendComment(page: Page, text: string): Promise<void> {
 }
 
 const { page } = await connect((e) => {
-  if (e.type !== 'wsframe' || e.dir !== 'recv' || e.encoding !== 'binary') return
-  let msgs
-  try {
-    msgs = decodeFrame(e.base64 as string)
-  } catch {
-    return
-  }
-  for (const m of msgs) {
-    if (m.method !== 'WebcastChatMessage' || !m.content) continue
+  const f = frameFromEvent(e)
+  if (!f || !(adapter.wantsFrame?.(f) ?? true)) return
+  for (const m of adapter.decodeFrame(f)) {
+    if (m.kind !== 'chat' || !m.content) continue
     const rule = pickRule(m.content)
     if (!rule) continue
 
@@ -126,7 +122,7 @@ const { page } = await connect((e) => {
   }
 })
 
-console.log(`连接直播间: ${url}`)
+console.log(`连接${adapter.name}直播间: ${url}`)
 console.log(`模式: ${S.dryRun ? '🧪 dryRun(不真发)' : '🔴 真发'} | 限频 ${S.maxPerMinute}/分钟, 最小间隔 ${S.minIntervalMs}ms`)
 if (!S.dryRun && !S.commentSelector) console.log('⚠️  已设真发但 commentSelector 为空，会发送失败——先核对评论框选择器')
 await page.goto(url, { waitUntil: 'domcontentloaded' })

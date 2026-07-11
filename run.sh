@@ -23,5 +23,5 @@ cd controller
 [ -f reply-rules.json ] || cp reply-rules.example.json reply-rules.json
 
 echo "▶ 实时画面：http://localhost:6080/vnc.html?autoconnect=1&resize=scale"
-echo "▶ 控制台：  http://localhost:${CONSOLE_PORT:-3100}"
+echo "▶ 功能入口：http://localhost:${CONSOLE_PORT:-3100}   （直播自动客服在 /douyin.html）"
 CONSOLE_PORT="${CONSOLE_PORT:-3100}" npm run console -- "$ROOM"

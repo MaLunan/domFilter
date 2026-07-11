@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>直播自动客服控制台</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#252a34; --txt:#e6e8ec; --muted:#8b93a1;
+          --hit:#243b2a; --ecom:#3a2f16; --send:#1f3a5f; --accent:#4a9eff; --danger:#e5534b; --ok:#3fb950; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 -apple-system,"PingFang SC",system-ui,sans-serif; background:var(--bg); color:var(--txt); }
+  .top { display:flex; align-items:center; gap:16px; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .top h1 { font-size:15px; margin:0; font-weight:600; }
+  .stat { color:var(--muted); font-size:13px; }
+  .stat b { color:var(--txt); }
+  .back { color:var(--muted); text-decoration:none; font-size:13px; white-space:nowrap; }
+  .back:hover { color:var(--accent); }
+  .grid { display:grid; grid-template-columns:1fr 360px; gap:0; height:calc(100vh - 49px); }
+  .feed { overflow-y:auto; padding:10px 14px; }
+  .side { border-left:1px solid var(--line); background:var(--panel); overflow-y:auto; padding:14px; }
+  .row { padding:3px 8px; border-radius:6px; margin-bottom:2px; word-break:break-all; }
+  .row .u { color:var(--muted); margin-right:6px; }
+  .row.hit { background:var(--hit); }
+  .row.sent { background:var(--send); }
+  .row.ecom { background:var(--ecom); font-weight:600; }
+  .row.event { color:var(--muted); font-size:13px; }
+  .row.sys { color:var(--accent); font-size:13px; }
+  .tag { display:inline-block; font-size:11px; padding:0 6px; border-radius:4px; background:#2a2f3a; color:var(--muted); margin-right:6px; }
+  .reply { color:var(--ok); }
+  .reply.dry { color:#d0a24a; }
+  .reply.fail { color:var(--danger); }
+  section { margin-bottom:18px; }
+  section h2 { font-size:13px; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; margin:0 0 8px; }
+  .switch { display:flex; align-items:center; justify-content:space-between; padding:8px 0; }
+  button { cursor:pointer; border:1px solid var(--line); background:#222732; color:var(--txt); border-radius:6px; padding:6px 12px; font-size:13px; }
+  button:hover { border-color:var(--accent); }
+  button.on { background:var(--ok); border-color:var(--ok); color:#06210f; font-weight:600; }
+  button.off { background:#2a2f3a; }
+  button.live { background:var(--danger); border-color:var(--danger); color:#fff; font-weight:600; }
+  input, textarea, select { width:100%; background:#0f1115; border:1px solid var(--line); color:var(--txt); border-radius:6px; padding:6px 8px; font:13px inherit; }
+  label { display:block; font-size:12px; color:var(--muted); margin:8px 0 3px; }
+  .rule { border:1px solid var(--line); border-radius:8px; padding:8px; margin-bottom:8px; }
+  .rule .id { font-weight:600; margin-bottom:4px; }
+  .rule textarea { height:38px; resize:vertical; }
+  .mini { font-size:11px; color:var(--muted); }
+  .flex { display:flex; gap:8px; }
+  .flex > * { flex:1; }
+  .del { color:var(--danger); background:transparent; border:none; font-size:12px; padding:2px; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <a href="/" class="back">← 入口</a>
+    <h1>🎙 直播自动客服</h1>
+    <span class="stat">平台 <b id="s-platform">-</b></span>
+    <span class="stat">房间 <b id="s-room">-</b></span>
+    <span class="stat">在线 <b id="s-online">-</b></span>
+    <span class="stat">命中 <b id="s-hits">0</b></span>
+    <span class="stat">已发 <b id="s-sent">0</b></span>
+    <span class="stat">连接 <b id="s-conn" style="color:var(--danger)">断开</b></span>
+  </div>
+  <div class="grid">
+    <div class="feed" id="feed"></div>
+    <div class="side">
+      <section>
+        <h2>控制</h2>
+        <div class="switch">
+          <span>自动回复总开关</span>
+          <button id="btn-enabled" class="off">关闭中</button>
+        </div>
+        <div class="switch">
+          <span>发送模式</span>
+          <button id="btn-dry" class="off">🧪 空跑</button>
+        </div>
+        <p class="mini">空跑=只命中不真发；真发=发到本机 Chrome（需先登录+填评论框选择器）</p>
+      </section>
+
+      <section>
+        <h2>平台</h2>
+        <select id="sel-platform"></select>
+        <p class="mini" id="platform-hint">选择平台后，把该平台的直播间 URL 填到下面。</p>
+      </section>
+
+      <section>
+        <h2>房间</h2>
+        <input id="in-room" placeholder="https://live.douyin.com/房间号" />
+        <div style="height:6px"></div>
+        <button onclick="setRoom()">切换监听房间</button>
+      </section>
+
+      <section>
+        <h2>讲解商品（一键控制）</h2>
+        <label>带货中控台地址（百应/罗盘/中控台）</label>
+        <input id="in-console" placeholder="https://buyin.jinritemai.com/... 或你的中控台URL" />
+        <div style="height:6px"></div>
+        <div class="flex">
+          <button onclick="openConsole()">打开中控台</button>
+          <button onclick="scanExplain()" class="on">🔍 扫描讲解按钮</button>
+        </div>
+        <p class="mini">先在发送端 Chrome 里登录带货后台，填入中控台页面 URL，点"打开"后再扫描。</p>
+        <div id="explain-list"></div>
+      </section>
+
+      <section>
+        <h2>发送端（真发时用）</h2>
+        <label>发言用哪个浏览器</label>
+        <div class="flex">
+          <button id="tgt-container" onclick="setTarget('container')">容器(noVNC登录)</button>
+          <button id="tgt-local" onclick="setTarget('local')">本机 Chrome</button>
+        </div>
+        <p class="mini">容器：在 noVNC 里登录；本机 Chrome：指纹/IP 更真。</p>
+        <div style="height:6px"></div>
+        <div class="flex">
+          <button onclick="launchChrome()" style="flex:2">🚀 启动本机 Chrome</button>
+          <button onclick="killChrome()" style="flex:1">🛑 关闭</button>
+        </div>
+        <p class="mini">独立 profile 起 Chrome 并打开直播间，不影响日常 Chrome。<b>注意：关窗口不等于退出</b>，要彻底停用点「🛑 关闭」或在 Chrome 里按 ⌘Q。</p>
+        <div style="height:6px"></div>
+        <button onclick="detectSel()" class="on" style="width:100%">🔍 一键检测评论框</button>
+        <p class="mini" id="sel-status">当前 selector：<span id="sel-cur">未配置</span></p>
+      </section>
+
+      <section>
+        <h2>限频</h2>
+        <div class="flex">
+          <div><label>每分钟上限</label><input id="in-max" type="number" /></div>
+          <div><label>最小间隔ms</label><input id="in-int" type="number" /></div>
+        </div>
+        <div class="flex">
+          <div><label>同规则冷却ms</label><input id="in-cd" type="number" /></div>
+          <div><label>评论框selector</label><input id="in-sel" placeholder="真发才需要" /></div>
+        </div>
+        <div style="height:8px"></div>
+        <button onclick="saveSettings()">保存限频/选择器</button>
+      </section>
+
+      <section>
+        <h2>话术规则</h2>
+        <div id="rules"></div>
+        <button onclick="addRule()">+ 新增规则</button>
+        <div style="height:6px"></div>
+        <button onclick="saveRules()" class="on" style="width:100%">保存全部话术</button>
+      </section>
+    </div>
+  </div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const feed = $('feed');
+let cfg = null;
+let platforms = [];
+
+function addRow(cls, html) {
+  const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 60;
+  const d = document.createElement('div');
+  d.className = 'row ' + cls;
+  d.innerHTML = html;
+  feed.appendChild(d);
+  while (feed.childNodes.length > 400) feed.removeChild(feed.firstChild);
+  if (atBottom) feed.scrollTop = feed.scrollHeight;
+}
+const esc = (s) => (s ?? '').replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
+
+function onMsg(m) {
+  if (m.t === 'chat') addRow('', `<span class="u">${esc(m.user)}</span>${esc(m.content)}`);
+  else if (m.t === 'event' && m.kind === 'ecom') addRow('ecom', `🛒 ${esc(m.content)}`);
+  else if (m.t === 'event') addRow('event', `<span class="u">${esc(m.user)||''}</span>${esc(m.content)||''}`);
+  else if (m.t === 'log') addRow('sys', `⚙ ${esc(m.text)}`);
+  else if (m.t === 'hit') {
+    let r = '';
+    if (m.action === 'sent') r = `<span class="reply">✅ 已发: ${esc(m.reply)}</span>`;
+    else if (m.action === 'dryrun') r = `<span class="reply dry">🧪 空跑本应发: ${esc(m.reply)}</span>`;
+    else if (m.action === 'failed') r = `<span class="reply fail">❌ 发送失败: ${esc(m.detail)}</span>`;
+    else r = `<span class="mini">⏭ ${esc(m.detail)}</span>`;
+    const cls = m.action === 'sent' ? 'sent' : 'hit';
+    addRow(cls, `<span class="tag">${esc(m.ruleId)}</span><span class="u">${esc(m.user)}</span>${esc(m.content)} → ${r}`);
+  } else if (m.t === 'stat') applyStat(m);
+}
+
+function applyStat(m) {
+  if (m.platform !== undefined) $('s-platform').textContent = m.platform;
+  if (m.platformId !== undefined && $('sel-platform') && $('sel-platform').value !== m.platformId) {
+    $('sel-platform').value = m.platformId; onPlatformChange();
+  }
+  if (m.room !== undefined) $('s-room').textContent = m.room ? m.room.split('/').pop().split('?')[0] : '-';
+  if (m.online !== undefined) $('s-online').textContent = m.online;
+  if (m.hits !== undefined) $('s-hits').textContent = m.hits;
+  if (m.sent !== undefined) $('s-sent').textContent = m.sent;
+  if (m.enabled !== undefined) setBtn($('btn-enabled'), m.enabled, '运行中', '关闭中');
+  if (m.dryRun !== undefined) setBtn($('btn-dry'), !m.dryRun, '🔴 真发', '🧪 空跑', true);
+}
+function setBtn(btn, on, onTxt, offTxt, live) {
+  btn.textContent = on ? onTxt : offTxt;
+  btn.className = on ? (live ? 'live' : 'on') : 'off';
+}
+
+// ---- 控制 ----
+$('btn-enabled').onclick = () => patchSettings({ enabled: !cfg.settings.enabled });
+$('btn-dry').onclick = () => {
+  const goLive = cfg.settings.dryRun; // 当前空跑 → 要切真发
+  if (goLive && !confirm('确认切到【真发】？将用本机 Chrome 真的发送弹幕到直播间。请确保已登录且评论框选择器正确。')) return;
+  patchSettings({ dryRun: !cfg.settings.dryRun });
+};
+
+async function patchSettings(patch) {
+  const r = await fetch('/api/settings', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(patch) });
+  cfg.settings = (await r.json()).settings;
+  applyStat({ enabled: cfg.settings.enabled, dryRun: cfg.settings.dryRun });
+}
+async function saveSettings() {
+  await patchSettings({
+    maxPerMinute: +$('in-max').value, minIntervalMs: +$('in-int').value,
+    perRuleCooldownMs: +$('in-cd').value, commentSelector: $('in-sel').value.trim(),
+  });
+  addRow('sys', '⚙ 限频/选择器已保存');
+}
+async function setRoom() {
+  const url = $('in-room').value.trim(); if (!url) return;
+  await fetch('/api/room', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({url}) });
+}
+
+// ---- 平台选择 ----
+async function loadPlatforms() {
+  platforms = await (await fetch('/api/platforms')).json();
+  const sel = $('sel-platform');
+  sel.innerHTML = platforms.map(p => `<option value="${p.id}">${esc(p.name)}${p.ready?'':' · 接入中'}</option>`).join('');
+  sel.onchange = onPlatformChange;
+  const cur = platforms.find(p => p.current) || platforms[0];
+  if (cur) { sel.value = cur.id; $('s-platform').textContent = cur.name; onPlatformChange(); }
+}
+function onPlatformChange() {
+  const p = platforms.find(x => x.id === $('sel-platform').value);
+  if (!p) return;
+  $('in-room').placeholder = p.example;
+  $('platform-hint').textContent = p.ready
+    ? `示例：${p.example} —— 把你的直播间 URL 填到下面，点「切换监听房间」`
+    : `⚠ ${p.name} 解码尚在接入中，监听可能收不到弹幕（先用 npm run record 抓样本）`;
+}
+
+// 讲解商品
+async function openConsole() {
+  const url = $('in-console').value.trim(); if (!url) return alert('先填中控台 URL');
+  const r = await (await fetch('/api/console/open', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({url}) })).json();
+  addRow('sys', r.ok ? `🛒 已在发送端打开中控台，如未登录请在该标签页登录` : `❌ ${r.reason||r.error}`);
+}
+async function scanExplain() {
+  const r = await (await fetch('/api/explain/scan', { method:'POST' })).json();
+  if (!r.ok) { addRow('sys', `❌ 扫描失败：${r.reason}`); return alert('扫描失败：'+r.reason); }
+  renderExplain(r.items);
+  addRow('sys', `🔍 扫描到 ${r.items.length} 个讲解按钮`);
+}
+function renderExplain(items) {
+  const box = $('explain-list'); box.innerHTML = '';
+  if (!items || !items.length) { box.innerHTML = '<p class="mini">没扫到讲解按钮，确认中控台已打开且有商品</p>'; return; }
+  items.forEach(it => {
+    const row = document.createElement('div'); row.className = 'rule'; row.style.padding = '6px 8px';
+    const active = /取消|结束|中/.test(it.label);
+    row.innerHTML = `<div class="mini" style="margin-bottom:4px">${esc(it.title)||('商品#'+it.idx)}</div>
+      <button data-idx="${it.idx}" class="${active?'live':''}" style="width:100%">${active?'⏹ '+esc(it.label):'▶ '+esc(it.label)}</button>`;
+    row.querySelector('button').onclick = () => clickExplain(it.idx);
+    box.appendChild(row);
+  });
+}
+async function clickExplain(idx) {
+  const r = await (await fetch('/api/explain/click', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({index:idx}) })).json();
+  if (r.ok) { addRow('sys', `🛒 已触发讲解 #${idx}`); if (r.items) renderExplain(r.items); }
+  else { addRow('sys', `❌ ${r.reason}`); alert(r.reason); }
+}
+
+// 发送目标：容器(9223) / 本机 Chrome(9222)
+async function setTarget(which) {
+  const url = which === 'container' ? 'http://127.0.0.1:9223' : 'http://127.0.0.1:9222';
+  await patchSettings({ sendCdpUrl: url });
+  renderTarget();
+  addRow('sys', `⚙ 发送端已设为：${which==='container'?'容器(noVNC登录)':'本机 Chrome'}`);
+}
+function renderTarget() {
+  const local = /9222/.test(cfg.settings.sendCdpUrl);
+  setBtn($('tgt-local'), local, '本机 Chrome ✓', '本机 Chrome');
+  setBtn($('tgt-container'), !local, '容器 ✓', '容器(noVNC登录)');
+}
+function renderSel() {
+  $('sel-cur').textContent = cfg.settings.commentSelector || '未配置';
+  if ($('in-sel')) $('in-sel').value = cfg.settings.commentSelector || '';
+}
+
+async function launchChrome() {
+  addRow('sys', '🚀 正在启动本机 Chrome…（首次可能要几秒）');
+  const r = await (await fetch('/api/launch-chrome', { method:'POST' })).json();
+  if (r.ok) {
+    cfg.settings.sendCdpUrl = 'http://127.0.0.1:9222';
+    renderTarget();
+    addRow('sys', r.already ? '✅ 本机 Chrome 调试端口已在运行，已切到本机发送端' : `✅ 已启动 ${r.bin}，打开了 ${r.opened}。请到该窗口扫码登录抖音，再点"一键检测评论框"`);
+  } else {
+    addRow('sys', `❌ 启动失败：${r.reason}`);
+    alert('启动失败：' + r.reason);
+  }
+}
+
+async function killChrome() {
+  if (!confirm('关闭本机调试 Chrome？（只会关掉带调试端口的那个，不影响你日常 Chrome）')) return;
+  const r = await (await fetch('/api/kill-chrome', { method:'POST' })).json();
+  addRow('sys', r.killed ? `🛑 已关闭本机调试 Chrome` : 'ℹ️ 9222 上没有调试 Chrome 在跑');
+}
+
+async function detectSel() {
+  addRow('sys', '🔍 正在检测评论框…（确保发送端浏览器已登录并打开了你的直播间）');
+  const r = await (await fetch('/api/detect-selector', { method:'POST' })).json();
+  if (r.ok) {
+    cfg.settings.commentSelector = r.selector;
+    renderSel();
+    addRow('sys', `✅ 已识别评论框：${r.selector}${r.placeholder?'（'+r.placeholder+'）':''}，可以切真发了`);
+    if (r.nick) addRow('sys', `✅ 已识别登录昵称「${r.nick}」并加入忽略名单（不会回复自己）`);
+    else addRow('sys', 'ℹ️ 没直接抓到登录昵称，将在机器人首次发言后自动学到，防回声不受影响');
+  } else {
+    addRow('sys', `❌ 检测失败：${r.reason}`);
+    alert('检测失败：' + r.reason);
+  }
+}
+
+// ---- 话术规则编辑 ----
+function renderRules() {
+  const box = $('rules'); box.innerHTML = '';
+  cfg.rules.forEach((rule, i) => {
+    const el = document.createElement('div'); el.className = 'rule';
+    el.innerHTML = `
+      <div class="id"><input value="${esc(rule.id)}" data-i="${i}" data-k="id" placeholder="规则名"/>
+        <button class="del" data-del="${i}">删除</button></div>
+      <label>关键词（逗号分隔，命中任一即回复）</label>
+      <input value="${esc(rule.any.join('，'))}" data-i="${i}" data-k="any"/>
+      <label>回复话术（每行一条，轮换发送）</label>
+      <textarea data-i="${i}" data-k="replies">${esc(rule.replies.join('\n'))}</textarea>`;
+    box.appendChild(el);
+  });
+  box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { cfg.rules.splice(+b.dataset.del,1); renderRules(); });
+}
+function collectRules() {
+  document.querySelectorAll('#rules [data-i]').forEach(inp => {
+    const i = +inp.dataset.i, k = inp.dataset.k, v = inp.value;
+    if (k === 'id') cfg.rules[i].id = v.trim();
+    else if (k === 'any') cfg.rules[i].any = v.split(/[，,]/).map(s=>s.trim()).filter(Boolean);
+    else if (k === 'replies') cfg.rules[i].replies = v.split('\n').map(s=>s.trim()).filter(Boolean);
+  });
+}
+function addRule() { collectRules(); cfg.rules.push({ id:'新规则', any:[], replies:[] }); renderRules(); }
+async function saveRules() {
+  collectRules();
+  await fetch('/api/rules', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(cfg.rules) });
+  addRow('sys', '⚙ 话术已保存（' + cfg.rules.length + ' 条规则）');
+}
+
+// ---- 初始化 ----
+async function init() {
+  cfg = await (await fetch('/api/config')).json();
+  await loadPlatforms();
+  const s = cfg.settings;
+  $('in-max').value = s.maxPerMinute; $('in-int').value = s.minIntervalMs;
+  $('in-cd').value = s.perRuleCooldownMs; $('in-sel').value = s.commentSelector || '';
+  if (cfg.stats?.room) $('in-room').value = cfg.stats.room;
+  if (s.consoleUrl) $('in-console').value = s.consoleUrl;
+  applyStat({ ...cfg.stats, enabled:s.enabled, dryRun:s.dryRun });
+  renderTarget();
+  renderSel();
+  renderRules();
+  connectWS();
+}
+function connectWS() {
+  const ws = new WebSocket(`ws://${location.host}/feed`);
+  ws.onopen = () => setBtn($('s-conn'), true, '已连接', '断开') || ($('s-conn').style.color='var(--ok)');
+  ws.onclose = () => { $('s-conn').textContent='断开'; $('s-conn').style.color='var(--danger)'; setTimeout(connectWS, 2000); };
+  ws.onmessage = (e) => onMsg(JSON.parse(e.data));
+}
+init();
+</script>
+</body>
+</html>

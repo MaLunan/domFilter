@@ -10,7 +10,7 @@
  * 监听走容器(monitorCdpUrl)，真发走本机 Chrome(sendCdpUrl)——和 hybrid 一致。
  * dryRun/enabled 都能在网页里实时切换，无需重启。
  */
-import { readFileSync, writeFileSync, existsSync, copyFileSync } from 'node:fs'
+import { readFileSync, writeFileSync, existsSync, copyFileSync, openSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import os from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -20,7 +20,8 @@ import express from 'express'
 import { WebSocketServer, WebSocket } from 'ws'
 import { chromium, type Page, type Browser } from 'playwright-core'
 import { connect } from './browser.js'
-import { decodeFrame } from './douyin.js'
+import { pickAdapter, frameFromEvent, adapters, douyin, type PlatformAdapter } from './platforms/index.js'
+import { mountPublish } from './publish.js'
 
 const PORT = Number(process.env.CONSOLE_PORT ?? 3100)
 const __dir = path.dirname(fileURLToPath(import.meta.url))
@@ -63,6 +64,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 // ---- 运行时统计/限频状态 ----
 const stats = { online: '-', hits: 0, sent: 0, room: process.argv[2] ?? '' }
+// 当前平台适配器（随监听房间切换），选不到默认抖音
+let adapter: PlatformAdapter = pickAdapter(stats.room) ?? douyin
 let lastSentAt = 0
 const sentTimestamps: number[] = []
 const ruleCooldownUntil = new Map<string, number>()
@@ -104,13 +107,14 @@ function push(msg: object) {
   const data = JSON.stringify(msg)
   for (const ws of clients) if (ws.readyState === WebSocket.OPEN) ws.send(data)
 }
-const pushStat = () => push({ t: 'stat', ...stats, enabled: cfg.settings.enabled, dryRun: cfg.settings.dryRun })
+const pushStat = () =>
+  push({ t: 'stat', ...stats, platform: adapter.name, platformId: adapter.id, enabled: cfg.settings.enabled, dryRun: cfg.settings.dryRun })
 
 // ---- 发送端(本机 Chrome / 容器)：按需连接 ----
 let sendPage: Page | null = null
 let sendConnecting: Promise<void> | null = null
 
-const roomId = (u: string) => (u.match(/live\.douyin\.com\/(\d+)/)?.[1] ?? '')
+const roomId = (u: string) => pickAdapter(u)?.extractRoomId(u) ?? ''
 
 /** 通过 CDP HTTP 保证发送端浏览器有一个标签页开在指定直播间（没有页面时连接会崩，先兜住） */
 async function ensureRoomTab(cdpUrl: string, roomUrl: string): Promise<void> {
@@ -123,7 +127,7 @@ async function ensureRoomTab(cdpUrl: string, roomUrl: string): Promise<void> {
   }
   const pages = tabs.filter((t) => t.type === 'page')
   const wanted = roomId(roomUrl)
-  const has = pages.some((p) => (wanted ? p.url.includes(wanted) : /live\.douyin\.com/.test(p.url)))
+  const has = pages.some((p) => (wanted ? p.url.includes(wanted) : (pickAdapter(roomUrl) ?? adapter).match(p.url)))
   if (has) return
   // 没有目标房间的标签页 → 开一个
   await fetch(`${cdpUrl}/json/new?${roomUrl}`, { method: 'PUT', signal: AbortSignal.timeout(5000) }).catch(() => {})
@@ -140,7 +144,7 @@ async function ensureSendPage(): Promise<Page> {
       if (!ctx) throw new Error('发送端浏览器没有可用的上下文')
       const pages = ctx.pages()
       // 优先选直播间标签页，否则第一个，都没有再新开一个
-      sendPage = pages.find((p) => /live\.douyin\.com/.test(p.url())) ?? pages[0] ?? (await ctx.newPage())
+      sendPage = pages.find((p) => adapter.match(p.url())) ?? pages[0] ?? (await ctx.newPage())
       push({ t: 'log', level: 'ok', text: `发送端已连接: ${sendPage.url()}` })
     })().catch((e) => {
       sendConnecting = null
@@ -243,25 +247,20 @@ async function sendComment(text: string): Promise<void> {
 
 // ---- 监听端(容器) ----
 const monitor = await connect((e) => {
-  if (e.type !== 'wsframe' || e.dir !== 'recv' || e.encoding !== 'binary') return
-  let msgs
-  try {
-    msgs = decodeFrame(e.base64 as string)
-  } catch {
-    return
-  }
-  for (const m of msgs) {
-    if (m.method === 'WebcastRoomUserSeqMessage' || /在线人数/.test(m.content ?? '')) {
-      if (m.content) stats.online = m.content.replace('在线人数 ', '')
+  const f = frameFromEvent(e)
+  if (!f || !(adapter.wantsFrame?.(f) ?? true)) return
+  for (const m of adapter.decodeFrame(f)) {
+    if (m.kind === 'online') {
+      if (m.content) stats.online = m.content
       pushStat()
       continue
     }
     // 商品/电商事件：单独高亮
-    if (/Ecom|Product|购物|电商/i.test(m.method) || /电商|购物|商品/.test(m.content ?? '')) {
-      push({ t: 'event', kind: 'ecom', content: m.content ?? m.method })
+    if (m.kind === 'ecom') {
+      push({ t: 'event', kind: 'ecom', content: m.content ?? '电商事件' })
       continue
     }
-    if (m.method !== 'WebcastChatMessage' || !m.content) {
+    if (m.kind !== 'chat' || !m.content) {
       // 进场/关注/礼物等
       if (m.user || m.content) push({ t: 'event', kind: 'other', user: m.user, content: m.content })
       continue
@@ -335,13 +334,13 @@ async function detectSelector(): Promise<{ ok: true; selector: string; placehold
   } catch (e) {
     return { ok: false, reason: `连不上发送端浏览器(${cfg.settings.sendCdpUrl}): ${(e as Error).message}` }
   }
-  if (!/live\.douyin\.com/.test(page.url())) {
-    return { ok: false, reason: '发送端当前不在抖音直播间页面，请先在该浏览器里打开你的直播间' }
+  if (!adapter.match(page.url())) {
+    return { ok: false, reason: `发送端当前不在${adapter.name}直播间页面，请先在该浏览器里打开你的直播间` }
   }
   let found: { best: { sel: string; ph: string } | null; nick: string }
   try {
-    found = await page.evaluate(() => {
-    const kw = /说点什么|发个弹幕|评论|互动|发言|弹幕/
+    found = await page.evaluate((kwSource: string) => {
+    const kw = new RegExp(kwSource)
     type C = { sel: string; ph: string; score: number }
     const list: C[] = []
     const nodes = document.querySelectorAll('input, textarea, [contenteditable="true"], [contenteditable=""]')
@@ -379,7 +378,7 @@ async function detectSelector(): Promise<{ ok: true; selector: string; placehold
       if (t && t.length >= 1 && t.length <= 20) { nick = t; break }
     }
     return { best: list[0] ?? null, nick }
-    })
+    }, adapter.commentKeywords.source)
   } catch (e) {
     return { ok: false, reason: `检测脚本执行失败: ${(e as Error).message}` }
   }
@@ -392,8 +391,10 @@ async function detectSelector(): Promise<{ ok: true; selector: string; placehold
 
 async function gotoRoom(url: string) {
   stats.room = url
+  adapter = pickAdapter(url) ?? douyin
+  pushStat() // 立刻把新平台推给前端
   await monitor.page.goto(url, { waitUntil: 'domcontentloaded' })
-  push({ t: 'log', level: 'ok', text: `监听已切到房间: ${url}` })
+  push({ t: 'log', level: 'ok', text: `监听已切到房间(${adapter.name}): ${url}` })
 }
 
 // ---- HTTP / API ----
@@ -402,6 +403,11 @@ app.use(express.json())
 app.use(express.static(pubDir))
 
 app.get('/api/config', (_req, res) => res.json({ ...cfg, stats }))
+
+// 支持的平台列表（前端平台下拉用），current 标出当前监听平台
+app.get('/api/platforms', (_req, res) =>
+  res.json(adapters.map((a) => ({ id: a.id, name: a.name, example: a.example, ready: a.ready, current: a.id === adapter.id }))),
+)
 
 // 更新设置（部分字段）
 app.post('/api/settings', (req, res) => {
@@ -559,16 +565,46 @@ app.post('/api/room', async (req, res) => {
   res.json({ ok: true, room: url })
 })
 
+// 一键分发（草稿优先，走发送端浏览器的登录态）
+mountPublish(app, { getSendCdpUrl: () => cfg.settings.sendCdpUrl, log: push })
+
+// 停止服务：网页上「🛑 停止服务」按钮调这里，杀掉本机进程（省去手动 lsof kill）
+app.post('/api/shutdown', (_req, res) => {
+  res.json({ ok: true })
+  console.log('收到停止请求，进程即将退出')
+  setTimeout(() => process.exit(0), 200)
+})
+
+// 重启服务：脱离启动一个新进程（等端口释放后再 exec 原命令），随后本进程退出。
+// 新进程日志写到 /tmp/domfilter-console.log（脱离终端后拿不到 stdout）。
+app.post('/api/restart', (_req, res) => {
+  res.json({ ok: true })
+  console.log('收到重启请求，进程即将重启')
+  const out = openSync('/tmp/domfilter-console.log', 'a')
+  // 等端口释放后用 npm 重新起 console：npm 会正确加载 tsx（直接 node 跑 .ts 会因缺 tsx 而失败）。
+  // PATH/CONSOLE_PORT 等靠 env: process.env 继承。
+  const wait = `for _ in $(seq 1 60); do lsof -ti tcp:${PORT} -sTCP:LISTEN >/dev/null 2>&1 || break; sleep 0.25; done; exec npm run console`
+  const child = spawn('bash', ['-c', wait], {
+    cwd: process.cwd(),
+    env: process.env,
+    detached: true,
+    stdio: ['ignore', out, out],
+  })
+  child.unref()
+  setTimeout(() => process.exit(0), 250)
+})
+
 const server = http.createServer(app)
 const wss = new WebSocketServer({ server, path: '/feed' })
 wss.on('connection', (ws) => {
   clients.add(ws)
-  ws.send(JSON.stringify({ t: 'stat', ...stats, enabled: cfg.settings.enabled, dryRun: cfg.settings.dryRun }))
+  ws.send(JSON.stringify({ t: 'stat', ...stats, platform: adapter.name, platformId: adapter.id, enabled: cfg.settings.enabled, dryRun: cfg.settings.dryRun }))
   ws.on('close', () => clients.delete(ws))
 })
 
 server.listen(PORT, async () => {
-  console.log(`控制台: http://localhost:${PORT}`)
+  console.log(`功能入口:     http://localhost:${PORT}`)
+  console.log(`直播自动客服: http://localhost:${PORT}/douyin.html`)
   if (stats.room) await gotoRoom(stats.room)
   else console.log('未指定房间，请在网页里填写直播间 URL')
 })

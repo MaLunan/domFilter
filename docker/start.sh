@@ -4,6 +4,12 @@ set -e
 SCREEN_W=${SCREEN_W:-1280}
 SCREEN_H=${SCREEN_H:-800}
 
+# 0. 清理上次异常退出残留的锁，避免重启循环卡死：
+#    /tmp/.X99-lock       → 残留会让新 Xvfb 起不来（Chromium 报 "Missing X server"）
+#    profile/Singleton*   → 残留会让 Chromium 误判 "profile 被别的进程占用" 而退出
+rm -f /tmp/.X99-lock /tmp/.X11-unix/X99 2>/dev/null || true
+rm -f /home/browser/profile/Singleton* 2>/dev/null || true
+
 # 1. 虚拟屏幕
 Xvfb :99 -screen 0 "${SCREEN_W}x${SCREEN_H}x24" -nolisten tcp &
 for _ in $(seq 1 50); do

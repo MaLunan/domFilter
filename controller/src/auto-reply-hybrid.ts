@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import type { Page } from 'playwright-core'
 import { connect } from './browser.js'
-import { decodeFrame } from './douyin.js'
+import { pickAdapter, frameFromEvent, douyin } from './platforms/index.js'
 
 interface Rule {
   id: string
@@ -51,6 +51,7 @@ if (!url) {
 const cfgPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'reply-rules.json')
 const cfg: Config = JSON.parse(readFileSync(cfgPath, 'utf8'))
 const S = cfg.settings
+const adapter = pickAdapter(url) ?? douyin
 
 const ts = () => new Date().toLocaleTimeString('zh-CN')
 const rand = (a: number, b: number) => a + Math.floor((b - a) * ((Date.now() % 997) / 997))
@@ -112,15 +113,10 @@ if (!S.dryRun) {
 
 // --- 监听端(容器)：连接并挂弹幕解码 ---
 const monitor = await connect((e) => {
-  if (e.type !== 'wsframe' || e.dir !== 'recv' || e.encoding !== 'binary') return
-  let msgs
-  try {
-    msgs = decodeFrame(e.base64 as string)
-  } catch {
-    return
-  }
-  for (const m of msgs) {
-    if (m.method !== 'WebcastChatMessage' || !m.content) continue
+  const f = frameFromEvent(e)
+  if (!f || !(adapter.wantsFrame?.(f) ?? true)) return
+  for (const m of adapter.decodeFrame(f)) {
+    if (m.kind !== 'chat' || !m.content) continue
     const rule = pickRule(m.content)
     if (!rule) continue
     const g = gate(rule)

@@ -3,340 +3,142 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>直播自动客服控制台</title>
+<title>domFilter · 功能入口</title>
 <style>
   :root { --bg:#0f1115; --panel:#171a21; --line:#252a34; --txt:#e6e8ec; --muted:#8b93a1;
-          --hit:#243b2a; --ecom:#3a2f16; --send:#1f3a5f; --accent:#4a9eff; --danger:#e5534b; --ok:#3fb950; }
+          --accent:#4a9eff; --ok:#3fb950; --soon:#d0a24a; }
   * { box-sizing:border-box; }
-  body { margin:0; font:14px/1.5 -apple-system,"PingFang SC",system-ui,sans-serif; background:var(--bg); color:var(--txt); }
-  .top { display:flex; align-items:center; gap:16px; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
-  .top h1 { font-size:15px; margin:0; font-weight:600; }
-  .stat { color:var(--muted); font-size:13px; }
-  .stat b { color:var(--txt); }
-  .grid { display:grid; grid-template-columns:1fr 360px; gap:0; height:calc(100vh - 49px); }
-  .feed { overflow-y:auto; padding:10px 14px; }
-  .side { border-left:1px solid var(--line); background:var(--panel); overflow-y:auto; padding:14px; }
-  .row { padding:3px 8px; border-radius:6px; margin-bottom:2px; word-break:break-all; }
-  .row .u { color:var(--muted); margin-right:6px; }
-  .row.hit { background:var(--hit); }
-  .row.sent { background:var(--send); }
-  .row.ecom { background:var(--ecom); font-weight:600; }
-  .row.event { color:var(--muted); font-size:13px; }
-  .row.sys { color:var(--accent); font-size:13px; }
-  .tag { display:inline-block; font-size:11px; padding:0 6px; border-radius:4px; background:#2a2f3a; color:var(--muted); margin-right:6px; }
-  .reply { color:var(--ok); }
-  .reply.dry { color:#d0a24a; }
-  .reply.fail { color:var(--danger); }
-  section { margin-bottom:18px; }
-  section h2 { font-size:13px; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; margin:0 0 8px; }
-  .switch { display:flex; align-items:center; justify-content:space-between; padding:8px 0; }
-  button { cursor:pointer; border:1px solid var(--line); background:#222732; color:var(--txt); border-radius:6px; padding:6px 12px; font-size:13px; }
-  button:hover { border-color:var(--accent); }
-  button.on { background:var(--ok); border-color:var(--ok); color:#06210f; font-weight:600; }
-  button.off { background:#2a2f3a; }
-  button.live { background:var(--danger); border-color:var(--danger); color:#fff; font-weight:600; }
-  input, textarea { width:100%; background:#0f1115; border:1px solid var(--line); color:var(--txt); border-radius:6px; padding:6px 8px; font:13px inherit; }
-  label { display:block; font-size:12px; color:var(--muted); margin:8px 0 3px; }
-  .rule { border:1px solid var(--line); border-radius:8px; padding:8px; margin-bottom:8px; }
-  .rule .id { font-weight:600; margin-bottom:4px; }
-  .rule textarea { height:38px; resize:vertical; }
-  .mini { font-size:11px; color:var(--muted); }
-  .flex { display:flex; gap:8px; }
-  .flex > * { flex:1; }
-  .del { color:var(--danger); background:transparent; border:none; font-size:12px; padding:2px; }
+  body { margin:0; min-height:100vh; font:14px/1.6 -apple-system,"PingFang SC",system-ui,sans-serif;
+         background:var(--bg); color:var(--txt); }
+  .wrap { max-width:960px; margin:0 auto; padding:48px 24px 64px; }
+  header h1 { font-size:24px; margin:0 0 6px; font-weight:700; }
+  header p { color:var(--muted); margin:0; }
+  header .core { margin-top:14px; font-size:12px; color:var(--muted); }
+  header .core b { color:var(--accent); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:16px; margin-top:32px; }
+  .card { position:relative; display:block; text-decoration:none; color:inherit; background:var(--panel);
+          border:1px solid var(--line); border-radius:12px; padding:18px 18px 16px; transition:.15s; }
+  .card.live:hover { border-color:var(--accent); transform:translateY(-2px); }
+  .card.soon { opacity:.55; cursor:default; }
+  .card .icon { font-size:26px; }
+  .card h2 { font-size:16px; margin:8px 0 4px; font-weight:600; }
+  .card .desc { color:var(--muted); font-size:13px; min-height:38px; }
+  .badge { position:absolute; top:14px; right:14px; font-size:11px; padding:1px 8px; border-radius:999px; }
+  .badge.live { background:rgba(63,185,80,.15); color:var(--ok); }
+  .badge.soon { background:rgba(208,162,74,.15); color:var(--soon); }
+  .links { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+  .links a { font-size:12px; text-decoration:none; color:var(--accent); border:1px solid var(--line);
+             padding:3px 10px; border-radius:6px; }
+  .links a:hover { border-color:var(--accent); }
+  footer { margin-top:40px; color:var(--muted); font-size:12px; border-top:1px solid var(--line); padding-top:16px; }
+  footer code { background:#0f1115; border:1px solid var(--line); border-radius:4px; padding:1px 6px; }
 </style>
 </head>
 <body>
-  <div class="top">
-    <h1>🎙 直播自动客服</h1>
-    <span class="stat">房间 <b id="s-room">-</b></span>
-    <span class="stat">在线 <b id="s-online">-</b></span>
-    <span class="stat">命中 <b id="s-hits">0</b></span>
-    <span class="stat">已发 <b id="s-sent">0</b></span>
-    <span class="stat">连接 <b id="s-conn" style="color:var(--danger)">断开</b></span>
-  </div>
-  <div class="grid">
-    <div class="feed" id="feed"></div>
-    <div class="side">
-      <section>
-        <h2>控制</h2>
-        <div class="switch">
-          <span>自动回复总开关</span>
-          <button id="btn-enabled" class="off">关闭中</button>
-        </div>
-        <div class="switch">
-          <span>发送模式</span>
-          <button id="btn-dry" class="off">🧪 空跑</button>
-        </div>
-        <p class="mini">空跑=只命中不真发；真发=发到本机 Chrome（需先登录+填评论框选择器）</p>
-      </section>
+  <div class="wrap">
+    <header>
+      <h1>🧩 domFilter 功能入口</h1>
+      <p>可编程控制、可实时观察的浏览器沙箱平台。</p>
+      <div class="core">核心通道：一切浏览器数据的获取与操作都走 <b>CDP</b>（Playwright · connectOverCDP）。</div>
+    </header>
 
-      <section>
-        <h2>房间</h2>
-        <input id="in-room" placeholder="https://live.douyin.com/房间号" />
-        <div style="height:6px"></div>
-        <button onclick="setRoom()">切换监听房间</button>
-      </section>
+    <div class="grid" id="grid"></div>
 
-      <section>
-        <h2>讲解商品（一键控制）</h2>
-        <label>带货中控台地址（百应/罗盘/中控台）</label>
-        <input id="in-console" placeholder="https://buyin.jinritemai.com/... 或你的中控台URL" />
-        <div style="height:6px"></div>
-        <div class="flex">
-          <button onclick="openConsole()">打开中控台</button>
-          <button onclick="scanExplain()" class="on">🔍 扫描讲解按钮</button>
-        </div>
-        <p class="mini">先在发送端 Chrome 里登录带货后台，填入中控台页面 URL，点"打开"后再扫描。</p>
-        <div id="explain-list"></div>
-      </section>
-
-      <section>
-        <h2>发送端（真发时用）</h2>
-        <label>发言用哪个浏览器</label>
-        <div class="flex">
-          <button id="tgt-container" onclick="setTarget('container')">容器(noVNC登录)</button>
-          <button id="tgt-local" onclick="setTarget('local')">本机 Chrome</button>
-        </div>
-        <p class="mini">容器：在 noVNC 里登录；本机 Chrome：指纹/IP 更真。</p>
-        <div style="height:6px"></div>
-        <div class="flex">
-          <button onclick="launchChrome()" style="flex:2">🚀 启动本机 Chrome</button>
-          <button onclick="killChrome()" style="flex:1">🛑 关闭</button>
-        </div>
-        <p class="mini">独立 profile 起 Chrome 并打开直播间，不影响日常 Chrome。<b>注意：关窗口不等于退出</b>，要彻底停用点「🛑 关闭」或在 Chrome 里按 ⌘Q。</p>
-        <div style="height:6px"></div>
-        <button onclick="detectSel()" class="on" style="width:100%">🔍 一键检测评论框</button>
-        <p class="mini" id="sel-status">当前 selector：<span id="sel-cur">未配置</span></p>
-      </section>
-
-      <section>
-        <h2>限频</h2>
-        <div class="flex">
-          <div><label>每分钟上限</label><input id="in-max" type="number" /></div>
-          <div><label>最小间隔ms</label><input id="in-int" type="number" /></div>
-        </div>
-        <div class="flex">
-          <div><label>同规则冷却ms</label><input id="in-cd" type="number" /></div>
-          <div><label>评论框selector</label><input id="in-sel" placeholder="真发才需要" /></div>
-        </div>
-        <div style="height:8px"></div>
-        <button onclick="saveSettings()">保存限频/选择器</button>
-      </section>
-
-      <section>
-        <h2>话术规则</h2>
-        <div id="rules"></div>
-        <button onclick="addRule()">+ 新增规则</button>
-        <div style="height:6px"></div>
-        <button onclick="saveRules()" class="on" style="width:100%">保存全部话术</button>
-      </section>
-    </div>
+    <footer>
+      容器实时画面 noVNC 在 <code>:6080</code>，CDP 端点：容器 <code>:9223</code> / 本机 Chrome <code>:9222</code>。
+      这两个端口<strong>无鉴权</strong>，仅限本机/内网使用。
+      <div style="margin-top:12px;display:flex;gap:8px">
+        <button onclick="restartServer()" style="cursor:pointer;border:1px solid var(--line);background:#222732;color:var(--txt);border-radius:8px;padding:6px 12px;font-size:12px">🔄 重启服务（杀旧起新）</button>
+        <button onclick="stopServer()" style="cursor:pointer;border:1px solid var(--line);background:#222732;color:var(--txt);border-radius:8px;padding:6px 12px;font-size:12px">🛑 停止服务</button>
+      </div>
+    </footer>
   </div>
 
 <script>
-const $ = (id) => document.getElementById(id);
-const feed = $('feed');
-let cfg = null;
+// 新增功能 = 往这个数组里加一个对象即可（status: 'live' 可用 / 'soon' 规划中）
+const noVNC = `//${location.hostname}:6080/vnc.html?autoconnect=1&resize=scale`;
+const FEATURES = [
+  {
+    icon: '🎙', title: '直播弹幕 · 自动客服', status: 'live', href: '/douyin.html',
+    desc: '监听直播弹幕、命中话术自动回复。抖音/B站可用，Twitch·YouTube 陆续接入；一键讲解商品、限频防封、空跑↔真发切换。',
+    links: [{ label: '打开控制台', href: '/douyin.html' }, { label: '实时画面', href: noVNC }],
+  },
+  {
+    icon: '📤', title: '视频分发', status: 'live', href: '/publish.html',
+    desc: '选本地视频、填标题简介，一键分发到草稿。抖音/视频号/B站/小红书/快手 已接入自动填充。借登录态、草稿优先、不自动发布。',
+    links: [{ label: '打开视频分发', href: '/publish.html' }],
+  },
+  {
+    icon: '📄', title: '文章分发', status: 'live', href: '/article.html',
+    desc: '选一个本地 HTML 文件，自动解析出标题/封面/正文，一键分发到公众号/CSDN/掘金（草稿优先，不自动发布）。',
+    links: [{ label: '打开文章分发', href: '/article.html' }],
+  },
+  {
+    icon: '🖥', title: '浏览器实时画面', status: 'live', href: noVNC,
+    desc: '通过 noVNC 在网页里实时观看、并手动接管容器内浏览器（扫码登录、过滑块）。',
+    links: [{ label: '打开 noVNC', href: noVNC }],
+  },
+  {
+    icon: '🧭', title: '多账号容器隔离', status: 'soon', href: null,
+    desc: '一账号一容器：独立 profile / 指纹 / 代理 IP，互不串号，按会话起停。',
+    links: [],
+  },
+  {
+    icon: '🔎', title: '通用 CDP 控制台', status: 'soon', href: null,
+    desc: 'goto / click / type / 截图 / ARIA 快照 / 事件流的可视化调试台（现有 HTTP API，UI 待建）。',
+    links: [],
+  },
+];
 
-function addRow(cls, html) {
-  const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 60;
-  const d = document.createElement('div');
-  d.className = 'row ' + cls;
-  d.innerHTML = html;
-  feed.appendChild(d);
-  while (feed.childNodes.length > 400) feed.removeChild(feed.firstChild);
-  if (atBottom) feed.scrollTop = feed.scrollHeight;
-}
-const esc = (s) => (s ?? '').replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
+const esc = (s) => (s ?? '').replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
+const grid = document.getElementById('grid');
 
-function onMsg(m) {
-  if (m.t === 'chat') addRow('', `<span class="u">${esc(m.user)}</span>${esc(m.content)}`);
-  else if (m.t === 'event' && m.kind === 'ecom') addRow('ecom', `🛒 ${esc(m.content)}`);
-  else if (m.t === 'event') addRow('event', `<span class="u">${esc(m.user)||''}</span>${esc(m.content)||''}`);
-  else if (m.t === 'log') addRow('sys', `⚙ ${esc(m.text)}`);
-  else if (m.t === 'hit') {
-    let r = '';
-    if (m.action === 'sent') r = `<span class="reply">✅ 已发: ${esc(m.reply)}</span>`;
-    else if (m.action === 'dryrun') r = `<span class="reply dry">🧪 空跑本应发: ${esc(m.reply)}</span>`;
-    else if (m.action === 'failed') r = `<span class="reply fail">❌ 发送失败: ${esc(m.detail)}</span>`;
-    else r = `<span class="mini">⏭ ${esc(m.detail)}</span>`;
-    const cls = m.action === 'sent' ? 'sent' : 'hit';
-    addRow(cls, `<span class="tag">${esc(m.ruleId)}</span><span class="u">${esc(m.user)}</span>${esc(m.content)} → ${r}`);
-  } else if (m.t === 'stat') applyStat(m);
-}
-
-function applyStat(m) {
-  if (m.room !== undefined) $('s-room').textContent = m.room ? m.room.split('/').pop().split('?')[0] : '-';
-  if (m.online !== undefined) $('s-online').textContent = m.online;
-  if (m.hits !== undefined) $('s-hits').textContent = m.hits;
-  if (m.sent !== undefined) $('s-sent').textContent = m.sent;
-  if (m.enabled !== undefined) setBtn($('btn-enabled'), m.enabled, '运行中', '关闭中');
-  if (m.dryRun !== undefined) setBtn($('btn-dry'), !m.dryRun, '🔴 真发', '🧪 空跑', true);
-}
-function setBtn(btn, on, onTxt, offTxt, live) {
-  btn.textContent = on ? onTxt : offTxt;
-  btn.className = on ? (live ? 'live' : 'on') : 'off';
-}
-
-// ---- 控制 ----
-$('btn-enabled').onclick = () => patchSettings({ enabled: !cfg.settings.enabled });
-$('btn-dry').onclick = () => {
-  const goLive = cfg.settings.dryRun; // 当前空跑 → 要切真发
-  if (goLive && !confirm('确认切到【真发】？将用本机 Chrome 真的发送弹幕到直播间。请确保已登录且评论框选择器正确。')) return;
-  patchSettings({ dryRun: !cfg.settings.dryRun });
-};
-
-async function patchSettings(patch) {
-  const r = await fetch('/api/settings', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(patch) });
-  cfg.settings = (await r.json()).settings;
-  applyStat({ enabled: cfg.settings.enabled, dryRun: cfg.settings.dryRun });
-}
-async function saveSettings() {
-  await patchSettings({
-    maxPerMinute: +$('in-max').value, minIntervalMs: +$('in-int').value,
-    perRuleCooldownMs: +$('in-cd').value, commentSelector: $('in-sel').value.trim(),
-  });
-  addRow('sys', '⚙ 限频/选择器已保存');
-}
-async function setRoom() {
-  const url = $('in-room').value.trim(); if (!url) return;
-  await fetch('/api/room', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({url}) });
-}
-
-// 讲解商品
-async function openConsole() {
-  const url = $('in-console').value.trim(); if (!url) return alert('先填中控台 URL');
-  const r = await (await fetch('/api/console/open', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({url}) })).json();
-  addRow('sys', r.ok ? `🛒 已在发送端打开中控台，如未登录请在该标签页登录` : `❌ ${r.reason||r.error}`);
-}
-async function scanExplain() {
-  const r = await (await fetch('/api/explain/scan', { method:'POST' })).json();
-  if (!r.ok) { addRow('sys', `❌ 扫描失败：${r.reason}`); return alert('扫描失败：'+r.reason); }
-  renderExplain(r.items);
-  addRow('sys', `🔍 扫描到 ${r.items.length} 个讲解按钮`);
-}
-function renderExplain(items) {
-  const box = $('explain-list'); box.innerHTML = '';
-  if (!items || !items.length) { box.innerHTML = '<p class="mini">没扫到讲解按钮，确认中控台已打开且有商品</p>'; return; }
-  items.forEach(it => {
-    const row = document.createElement('div'); row.className = 'rule'; row.style.padding = '6px 8px';
-    const active = /取消|结束|中/.test(it.label);
-    row.innerHTML = `<div class="mini" style="margin-bottom:4px">${esc(it.title)||('商品#'+it.idx)}</div>
-      <button data-idx="${it.idx}" class="${active?'live':''}" style="width:100%">${active?'⏹ '+esc(it.label):'▶ '+esc(it.label)}</button>`;
-    row.querySelector('button').onclick = () => clickExplain(it.idx);
-    box.appendChild(row);
-  });
-}
-async function clickExplain(idx) {
-  const r = await (await fetch('/api/explain/click', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({index:idx}) })).json();
-  if (r.ok) { addRow('sys', `🛒 已触发讲解 #${idx}`); if (r.items) renderExplain(r.items); }
-  else { addRow('sys', `❌ ${r.reason}`); alert(r.reason); }
-}
-
-// 发送目标：容器(9223) / 本机 Chrome(9222)
-async function setTarget(which) {
-  const url = which === 'container' ? 'http://127.0.0.1:9223' : 'http://127.0.0.1:9222';
-  await patchSettings({ sendCdpUrl: url });
-  renderTarget();
-  addRow('sys', `⚙ 发送端已设为：${which==='container'?'容器(noVNC登录)':'本机 Chrome'}`);
-}
-function renderTarget() {
-  const local = /9222/.test(cfg.settings.sendCdpUrl);
-  setBtn($('tgt-local'), local, '本机 Chrome ✓', '本机 Chrome');
-  setBtn($('tgt-container'), !local, '容器 ✓', '容器(noVNC登录)');
-}
-function renderSel() {
-  $('sel-cur').textContent = cfg.settings.commentSelector || '未配置';
-  if ($('in-sel')) $('in-sel').value = cfg.settings.commentSelector || '';
-}
-
-async function launchChrome() {
-  addRow('sys', '🚀 正在启动本机 Chrome…（首次可能要几秒）');
-  const r = await (await fetch('/api/launch-chrome', { method:'POST' })).json();
-  if (r.ok) {
-    cfg.settings.sendCdpUrl = 'http://127.0.0.1:9222';
-    renderTarget();
-    addRow('sys', r.already ? '✅ 本机 Chrome 调试端口已在运行，已切到本机发送端' : `✅ 已启动 ${r.bin}，打开了 ${r.opened}。请到该窗口扫码登录抖音，再点"一键检测评论框"`);
-  } else {
-    addRow('sys', `❌ 启动失败：${r.reason}`);
-    alert('启动失败：' + r.reason);
+for (const f of FEATURES) {
+  const live = f.status === 'live';
+  const tag = live ? '可用' : '规划中';
+  const linksHtml = f.links.map(l =>
+    `<a href="${esc(l.href)}" ${/^\/\//.test(l.href) || /^https?:/.test(l.href) ? 'target="_blank" rel="noopener"' : ''}>${esc(l.label)}</a>`
+  ).join('');
+  const el = document.createElement(live && f.href ? 'a' : 'div');
+  el.className = `card ${f.status}`;
+  if (live && f.href) {
+    el.href = f.href;
+    if (/^\/\//.test(f.href)) { el.target = '_blank'; el.rel = 'noopener'; }
   }
+  el.innerHTML = `
+    <span class="badge ${f.status}">${tag}</span>
+    <div class="icon">${f.icon}</div>
+    <h2>${esc(f.title)}</h2>
+    <div class="desc">${esc(f.desc)}</div>
+    ${linksHtml ? `<div class="links">${linksHtml}</div>` : ''}`;
+  // 卡片内的子链接不触发整卡跳转
+  el.querySelectorAll('.links a').forEach(a => a.addEventListener('click', e => e.stopPropagation()));
+  grid.appendChild(el);
 }
 
-async function killChrome() {
-  if (!confirm('关闭本机调试 Chrome？（只会关掉带调试端口的那个，不影响你日常 Chrome）')) return;
-  const r = await (await fetch('/api/kill-chrome', { method:'POST' })).json();
-  addRow('sys', r.killed ? `🛑 已关闭本机调试 Chrome` : 'ℹ️ 9222 上没有调试 Chrome 在跑');
+const bigMsg = (html) => { document.body.innerHTML = `<div style="max-width:620px;margin:90px auto;text-align:center;color:#8b93a1;font:15px/1.8 system-ui">${html}</div>`; };
+
+async function restartServer() {
+  if (!confirm('重启本机服务？页面会短暂失联，几秒后自动恢复。')) return;
+  try { await fetch('/api/restart', { method: 'POST' }); } catch (e) { /* 进程退出连接会断，正常 */ }
+  bigMsg('🔄 正在重启，请稍候…');
+  const t0 = Date.now();
+  const poll = async () => {
+    try {
+      const r = await fetch('/api/distributors', { cache: 'no-store' });
+      if (r.ok) return location.reload();
+    } catch (e) { /* 新进程还没起来 */ }
+    if (Date.now() - t0 < 40000) setTimeout(poll, 800);
+    else bigMsg('⚠ 重启超时。回终端看日志：<code style="color:#4a9eff">tail -f /tmp/domfilter-console.log</code>');
+  };
+  setTimeout(poll, 1800);
 }
 
-async function detectSel() {
-  addRow('sys', '🔍 正在检测评论框…（确保发送端浏览器已登录并打开了你的直播间）');
-  const r = await (await fetch('/api/detect-selector', { method:'POST' })).json();
-  if (r.ok) {
-    cfg.settings.commentSelector = r.selector;
-    renderSel();
-    addRow('sys', `✅ 已识别评论框：${r.selector}${r.placeholder?'（'+r.placeholder+'）':''}，可以切真发了`);
-    if (r.nick) addRow('sys', `✅ 已识别登录昵称「${r.nick}」并加入忽略名单（不会回复自己）`);
-    else addRow('sys', 'ℹ️ 没直接抓到登录昵称，将在机器人首次发言后自动学到，防回声不受影响');
-  } else {
-    addRow('sys', `❌ 检测失败：${r.reason}`);
-    alert('检测失败：' + r.reason);
-  }
+async function stopServer() {
+  if (!confirm('停止本机服务？页面会失联，需回终端重新 npm run dev 启动。')) return;
+  try { await fetch('/api/shutdown', { method: 'POST' }); } catch (e) { /* 进程退出时连接会断，属正常 */ }
+  document.body.innerHTML = '<div style="max-width:620px;margin:90px auto;text-align:center;color:#8b93a1;font:15px/1.8 system-ui">🛑 服务已停止。<br>回终端执行 <code style="color:#4a9eff">cd controller &amp;&amp; npm run dev</code> 可重新启动。</div>';
 }
-
-// ---- 话术规则编辑 ----
-function renderRules() {
-  const box = $('rules'); box.innerHTML = '';
-  cfg.rules.forEach((rule, i) => {
-    const el = document.createElement('div'); el.className = 'rule';
-    el.innerHTML = `
-      <div class="id"><input value="${esc(rule.id)}" data-i="${i}" data-k="id" placeholder="规则名"/>
-        <button class="del" data-del="${i}">删除</button></div>
-      <label>关键词（逗号分隔，命中任一即回复）</label>
-      <input value="${esc(rule.any.join('，'))}" data-i="${i}" data-k="any"/>
-      <label>回复话术（每行一条，轮换发送）</label>
-      <textarea data-i="${i}" data-k="replies">${esc(rule.replies.join('\n'))}</textarea>`;
-    box.appendChild(el);
-  });
-  box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { cfg.rules.splice(+b.dataset.del,1); renderRules(); });
-}
-function collectRules() {
-  document.querySelectorAll('#rules [data-i]').forEach(inp => {
-    const i = +inp.dataset.i, k = inp.dataset.k, v = inp.value;
-    if (k === 'id') cfg.rules[i].id = v.trim();
-    else if (k === 'any') cfg.rules[i].any = v.split(/[，,]/).map(s=>s.trim()).filter(Boolean);
-    else if (k === 'replies') cfg.rules[i].replies = v.split('\n').map(s=>s.trim()).filter(Boolean);
-  });
-}
-function addRule() { collectRules(); cfg.rules.push({ id:'新规则', any:[], replies:[] }); renderRules(); }
-async function saveRules() {
-  collectRules();
-  await fetch('/api/rules', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(cfg.rules) });
-  addRow('sys', '⚙ 话术已保存（' + cfg.rules.length + ' 条规则）');
-}
-
-// ---- 初始化 ----
-async function init() {
-  cfg = await (await fetch('/api/config')).json();
-  const s = cfg.settings;
-  $('in-max').value = s.maxPerMinute; $('in-int').value = s.minIntervalMs;
-  $('in-cd').value = s.perRuleCooldownMs; $('in-sel').value = s.commentSelector || '';
-  if (cfg.stats?.room) $('in-room').value = cfg.stats.room;
-  if (s.consoleUrl) $('in-console').value = s.consoleUrl;
-  applyStat({ ...cfg.stats, enabled:s.enabled, dryRun:s.dryRun });
-  renderTarget();
-  renderSel();
-  renderRules();
-  connectWS();
-}
-function connectWS() {
-  const ws = new WebSocket(`ws://${location.host}/feed`);
-  ws.onopen = () => setBtn($('s-conn'), true, '已连接', '断开') || ($('s-conn').style.color='var(--ok)');
-  ws.onclose = () => { $('s-conn').textContent='断开'; $('s-conn').style.color='var(--danger)'; setTimeout(connectWS, 2000); };
-  ws.onmessage = (e) => onMsg(JSON.parse(e.data));
-}
-init();
 </script>
 </body>
 </html>
