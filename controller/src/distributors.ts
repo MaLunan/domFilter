@@ -9,7 +9,20 @@
  *  - `ready=false` 的平台暂只打开页面 + 通用文件上传；登录后补齐 titleInput/descInput/fileInput
  *    并置 `ready=true`，即接入「自动填标题/简介」。全自动发布再逐个加发布按钮选择器。
  */
-import type { Page, Frame } from 'playwright-core'
+import type { Page, Frame, Locator } from 'playwright-core'
+
+// 仿人填写：逐字随机人手速度打字（40–130ms/字，中文 OK）
+const rand = (a: number, b: number) => a + Math.floor(Math.random() * (b - a))
+async function humanType(page: Page, text: string) {
+  for (const ch of text) await page.keyboard.type(ch, { delay: rand(40, 130) })
+}
+/** 点开输入框 → 清空 → 逐字打（仿人填标题等普通输入框） */
+async function humanFill(page: Page, box: Locator, text: string) {
+  await box.click({ timeout: 10000 })
+  await page.keyboard.press('ControlOrMeta+A').catch(() => {})
+  await page.keyboard.press('Delete').catch(() => {})
+  await humanType(page, text)
+}
 
 export type PublishKind = 'video' | 'article'
 
@@ -38,6 +51,8 @@ export interface Distributor {
   articleMode?: 'html' | 'image'
   /** image 模式：进发布页后先点这个文字的 tab 切到「图文」（如小红书"上传图文"） */
   imageTab?: string
+  /** 「存草稿」按钮选择器/文案；留空则用通用文案匹配（存草稿/暂存/保存草稿…） */
+  draftButton?: string
 }
 
 /**
@@ -72,7 +87,7 @@ async function fillArticleWeixinMp(
       await editors.nth(titleIdx).click()
       await page.keyboard.press('ControlOrMeta+A').catch(() => {})
       await page.keyboard.press('Delete').catch(() => {})
-      await page.keyboard.type(art.title, { delay: 5 })
+      await humanType(page, art.title)
       res.title = true
     } catch {}
   }
@@ -122,7 +137,7 @@ async function fillDouyin(page: Page, { title, desc }: { title: string; desc: st
   }
   if (title) {
     try {
-      await page.fill(titleSel, title)
+      await humanFill(page, page.locator(titleSel).first(), title)
       res.title = true
     } catch {}
   }
@@ -132,7 +147,7 @@ async function fillDouyin(page: Page, { title, desc }: { title: string; desc: st
       await box.click()
       await page.keyboard.press('ControlOrMeta+A').catch(() => {})
       await page.keyboard.press('Delete').catch(() => {})
-      await page.keyboard.type(desc, { delay: 8 }) // 富文本要逐字打，page.fill 填不进
+      await humanType(page, desc) // 富文本逐字打，page.fill 填不进
       res.desc = true
     } catch {}
   }
@@ -162,7 +177,7 @@ async function fillInFrame(
   if (!frame) return res
   if (title) {
     try {
-      await frame.fill(opts.titleSel, opts.titleMax ? title.slice(0, opts.titleMax) : title)
+      await humanFill(page, frame.locator(opts.titleSel).first(), opts.titleMax ? title.slice(0, opts.titleMax) : title)
       res.title = true
     } catch {}
   }
@@ -172,7 +187,7 @@ async function fillInFrame(
       await box.click()
       await page.keyboard.press('ControlOrMeta+A').catch(() => {})
       await page.keyboard.press('Delete').catch(() => {})
-      await page.keyboard.type(desc, { delay: 8 })
+      await humanType(page, desc)
       res.desc = true
     } catch {}
   }
@@ -213,7 +228,7 @@ async function fillKuaishou(page: Page, { title, desc }: { title: string; desc: 
     await box.click()
     await page.keyboard.press('ControlOrMeta+A').catch(() => {})
     await page.keyboard.press('Delete').catch(() => {})
-    await page.keyboard.type(text, { delay: 8 })
+    await humanType(page, text)
     res.title = !!title.trim()
     res.desc = !!desc.trim()
   } catch {}
@@ -228,7 +243,7 @@ async function fillArticleJuejin(
   const res = { title: false, content: false }
   if (art.title) {
     try {
-      await page.fill('input.title-input', art.title, { timeout: 10000 })
+      await humanFill(page, page.locator('input.title-input').first(), art.title)
       res.title = true
     } catch {}
   }
@@ -273,7 +288,7 @@ async function fillArticleCsdn(
   const res = { title: false, content: false }
   if (art.title) {
     try {
-      await page.fill('textarea[placeholder*="文章标题"]', art.title, { timeout: 10000 })
+      await humanFill(page, page.locator('textarea[placeholder*="文章标题"]').first(), art.title)
       res.title = true
     } catch {}
   }

@@ -77,23 +77,25 @@
     </section>
 
     <section>
-      <h2>内容</h2>
-      <label class="f">标题</label>
-      <input type="text" id="in-title" placeholder="标题" />
-      <label class="f">简介 / 摘要</label>
-      <textarea id="in-desc" placeholder="简介、正文摘要或话题标签"></textarea>
-      <label class="f">视频文件（选了视频平台才需要）</label>
+      <h2>视频（可多选，每个单独配标题/简介）</h2>
       <div class="row">
-        <input type="text" id="in-file" placeholder="点右侧「选择视频」，或直接粘贴本地路径" />
-        <button type="button" onclick="pickFile()">📁 选择视频</button>
+        <button type="button" onclick="pickFile()">📁 选择视频（可多选）</button>
+        <span class="mini" id="files-info" style="margin-left:8px">未选视频</span>
       </div>
-      <p class="mini" style="margin-top:6px">原生选择框由本机弹出，拿到真实路径；用本机 Chrome 分发才能读到本地文件。</p>
+      <div id="video-list" style="margin-top:10px"></div>
+      <p class="mini" style="margin-top:6px">标题默认用文件名，可逐个改；用本机 Chrome 分发才能读本地文件。</p>
+      <label class="f" style="cursor:pointer"><input type="checkbox" id="in-clean" checked style="width:auto;margin-right:6px;vertical-align:-1px"> 上传前去 AI / 元数据处理（剥离 AI 标记·原始信息，干净重编码，防平台识别）</label>
+      <label class="mini" style="cursor:pointer;display:block;margin-top:2px"><input type="checkbox" id="in-clean-strong" style="width:auto;margin-right:6px;vertical-align:-1px"> 增强去重：轻微改画面破感知哈希（可能极轻微画质变化）</label>
     </section>
 
     <section>
+      <div style="margin-bottom:10px">
+        <label class="mini" style="cursor:pointer;margin-right:16px"><input type="radio" name="pubmode" value="draft" checked style="width:auto;margin-right:5px;vertical-align:-1px"> 存草稿（填完自动点「存草稿」）</label>
+        <label class="mini" style="cursor:pointer"><input type="radio" name="pubmode" value="prefill" style="width:auto;margin-right:5px;vertical-align:-1px"> 仅预填（不保存，你手动存/发）</label>
+      </div>
       <div class="row" style="justify-content:space-between">
-        <button class="go" onclick="distribute()">🚀 一键分发（到草稿）</button>
-        <span class="mini">只打开创作页 + 预填/上传，<b>不会自动发布</b></span>
+        <button class="go" onclick="distribute()">🚀 一键分发</button>
+        <span class="mini"><b>不会自动发布</b>，只到草稿/预填</span>
       </div>
       <div id="results" style="margin-top:14px"></div>
     </section>
@@ -103,6 +105,7 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => (s ?? '').replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
 let dists = [];
+let videos = [];   // 选中的视频：[{path, title, desc}]，每个单独配置
 const selected = new Set();
 
 async function load() {
@@ -137,38 +140,56 @@ async function killChrome() {
   $('chrome-status').textContent = r.killed ? '🛑 已关闭本机调试 Chrome' : 'ℹ️ 没有在跑的调试 Chrome';
 }
 
-async function pickInto(targetId) {
+async function pickFile() {
   let r;
   try { r = await (await fetch('/api/pick-file', { method:'POST' })).json(); }
   catch (e) { return alert('选择失败：' + e.message); }
-  if (r.ok) $(targetId).value = r.path;
-  else if (!r.canceled) alert(r.reason || '选择失败');
+  if (!r.ok) { if (!r.canceled) alert(r.reason || '选择失败'); return; }
+  const paths = (r.paths && r.paths.length) ? r.paths : (r.path ? [r.path] : []);
+  // 累加去重（可多次选择叠加；每个视频保留各自已填的标题/简介）
+  for (const p of paths) if (!videos.some(v => v.path === p)) videos.push({ path: p, title: p.split('/').pop().replace(/\.[^.]+$/, ''), desc: '' });
+  renderVideos();
 }
-const pickFile = () => pickInto('in-file');
+function renderVideos() {
+  $('files-info').textContent = videos.length ? `已选 ${videos.length} 个` : '未选视频';
+  const box = $('video-list'); box.innerHTML = '';
+  videos.forEach((v, i) => {
+    const el = document.createElement('div'); el.className = 'rule'; el.style.padding = '8px 10px';
+    el.innerHTML = `<div class="mini" style="margin-bottom:4px">🎬 ${esc(v.path.split('/').pop())} <span class="del" data-del="${i}" style="cursor:pointer;float:right">删除</span></div>
+      <input type="text" data-i="${i}" data-k="title" value="${esc(v.title)}" placeholder="标题" />
+      <textarea data-i="${i}" data-k="desc" placeholder="简介 / 话题标签" style="height:36px;margin-top:4px">${esc(v.desc)}</textarea>`;
+    box.appendChild(el);
+  });
+  box.querySelectorAll('[data-i]').forEach(inp => inp.oninput = () => { videos[+inp.dataset.i][inp.dataset.k] = inp.value; });
+  box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { videos.splice(+b.dataset.del, 1); renderVideos(); });
+}
 
 async function distribute() {
   if (!selected.size) return alert('先勾选至少一个平台');
   const ids = [...selected];
-  const title = $('in-title').value.trim();
-  const desc = $('in-desc').value.trim();
-  const filePath = $('in-file').value.trim();
-  const hasVideo = ids.some(id => dists.find(d => d.id === id)?.kind === 'video');
-  if (hasVideo && !filePath && !confirm('选了视频平台但没填视频路径，将只打开创作页不上传文件。继续？')) return;
-  if (!confirm(`将打开 ${ids.length} 个平台的创作页并预填（草稿优先，不会自动发布）。继续？`)) return;
+  const cleanVideo = $('in-clean').checked;
+  const cleanStrong = $('in-clean-strong').checked;
+  const mode = document.querySelector('input[name="pubmode"]:checked')?.value || 'prefill';
+  if (!videos.length && !confirm('没选视频，将只打开各平台创作页不上传。继续？')) return;
+  if (!confirm(`将把 ${videos.length || 0} 个视频分发到 ${ids.length} 个平台（草稿优先，不会自动发布）。继续？`)) return;
 
-  $('results').innerHTML = '<p class="mini">正在打开各平台创作页…（首次可能要几秒）</p>';
+  $('results').innerHTML = `<p class="mini">${cleanVideo && videos.length ? '正在逐个去元数据+重编码（视频大需等一会儿），随后' : '正在'}打开各平台创作页…</p>`;
   let data;
   try {
     data = await (await fetch('/api/publish', {
       method:'POST', headers:{'content-type':'application/json'},
-      body: JSON.stringify({ ids, title, desc, filePath }),
+      body: JSON.stringify({ ids, videos, cleanVideo, cleanStrong, mode }),
     })).json();
   } catch (e) { $('results').innerHTML = `<p class="mini">请求失败：${esc(e.message)}</p>`; return; }
 
   if (!data.ok) { $('results').innerHTML = `<div class="res bad"><span class="dot r"></span>${esc(data.reason)}</div>`; return; }
-  $('results').innerHTML = data.results.map(r => {
-    const dot = (r.uploaded || r.filled) ? 'g' : r.ok ? 'y' : 'r';
-    return `<div class="res ${r.ok?'ok':'bad'}"><span class="dot ${dot}"></span><span class="n">${esc(r.name)}</span>${esc(r.detail)}</div>`;
+  $('results').innerHTML = (data.batch || []).map(b => {
+    const rows = (b.results || []).map(r => {
+      const dot = (r.draft || r.uploaded || r.filled) ? 'g' : r.ok ? 'y' : 'r';
+      return `<div class="res ${r.ok?'ok':'bad'}" style="margin-left:14px"><span class="dot ${dot}"></span><span class="n">${esc(r.name)}</span>${esc(r.detail)}</div>`;
+    }).join('');
+    const clean = b.clean ? `<span class="mini">（${esc(b.clean)}）</span>` : '';
+    return `<div style="margin-bottom:10px"><div class="mini" style="color:var(--txt);font-weight:600;margin-bottom:4px">🎬 ${esc(b.file)} ${clean}</div>${rows}</div>`;
   }).join('');
 }
 

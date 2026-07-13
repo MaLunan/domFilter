@@ -74,18 +74,18 @@
     </section>
 
     <section>
-      <h2>文章文件</h2>
+      <h2>文章文件（可多选）</h2>
       <div class="row">
-        <input type="text" id="in-file" placeholder="点右侧「选择 HTML」，或粘贴本地 .html 路径" />
-        <button type="button" onclick="pickHtml()">📄 选择 HTML</button>
+        <button type="button" onclick="pickHtml()">📄 选择 HTML（可多选）</button>
+        <span class="mini" id="files-info" style="margin-left:8px">未选文件</span>
       </div>
-      <p class="mini" style="margin-top:6px">选中后自动解析出标题 / 封面 / 正文；正文保留<b>完整 HTML 格式</b>，原样写入平台。</p>
-
-      <label class="f">标题（自动提取，可改）</label>
-      <input type="text" id="in-title" placeholder="标题" />
-      <label class="f">封面 <span class="mini" id="cover-info"></span></label>
-      <input type="text" id="in-cover" placeholder="解析到的封面（可留空）" />
-      <label class="f">正文预览（渲染自完整 HTML）<span class="mini" id="content-info"></span></label>
+      <div id="files-list" style="margin-top:8px"></div>
+      <label class="f">公共标题前缀（可选，加在每篇标题前）</label>
+      <input type="text" id="in-prefix" placeholder="例如：【AI Agent 面试题】" />
+      <p class="mini" style="margin-top:6px">每篇各自解析标题/封面/正文（保留<b>完整 HTML 格式</b>），发布时按原 HTML 写入平台。下面预览第一篇：</p>
+      <label class="f">第一篇标题 <span class="mini" id="content-info"></span></label>
+      <div class="mini" id="title-preview" style="color:var(--txt)">（选文件后显示）</div>
+      <label class="f">第一篇正文预览</label>
       <div class="preview" id="content-preview">（选文件后显示）</div>
     </section>
 
@@ -95,9 +95,13 @@
     </section>
 
     <section>
+      <div style="margin-bottom:10px">
+        <label class="mini" style="cursor:pointer;margin-right:16px"><input type="radio" name="pubmode" value="draft" checked style="width:auto;margin-right:5px;vertical-align:-1px"> 存草稿（填完自动点「存草稿」）</label>
+        <label class="mini" style="cursor:pointer"><input type="radio" name="pubmode" value="prefill" style="width:auto;margin-right:5px;vertical-align:-1px"> 仅预填（不保存，你手动存/发）</label>
+      </div>
       <div class="row" style="justify-content:space-between">
-        <button class="go" onclick="distribute()">🚀 一键分发（到草稿）</button>
-        <span class="mini">只打开编辑器 + 预填，<b>不会自动发布</b></span>
+        <button class="go" onclick="distribute()">🚀 一键分发</button>
+        <span class="mini"><b>不会自动发布</b>，只到草稿/预填</span>
       </div>
       <div id="results" style="margin-top:14px"></div>
     </section>
@@ -107,8 +111,8 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => (s ?? '').replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
 let dists = [];
-let contentHtml = '';
-let contentText = '';
+let articleFiles = [];   // 选中的 HTML 路径列表
+let firstTitle = '';     // 第一篇解析出的标题（用于前缀预览）
 const selected = new Set();
 
 async function load() {
@@ -122,51 +126,62 @@ async function load() {
     box.appendChild(el);
   });
   $('send-hint').textContent = '分发用本机 Chrome（能读本地 HTML）';
+  $('in-prefix').oninput = () => { if (articleFiles.length) $('title-preview').textContent = $('in-prefix').value.trim() + firstTitle; };
 }
 
 async function pickHtml() {
   let r;
   try { r = await (await fetch('/api/pick-html', { method:'POST' })).json(); }
   catch (e) { return alert('选择失败：' + e.message); }
-  if (r.ok) { $('in-file').value = r.path; parse(); }
-  else if (!r.canceled) alert(r.reason || '选择失败');
+  if (!r.ok) { if (!r.canceled) alert(r.reason || '选择失败'); return; }
+  const paths = (r.paths && r.paths.length) ? r.paths : (r.path ? [r.path] : []);
+  for (const p of paths) if (!articleFiles.includes(p)) articleFiles.push(p);  // 累加去重（可多次选择叠加）
+  renderArticleFiles();
+  if (articleFiles.length) preview(articleFiles[0]);
+}
+function renderArticleFiles() {
+  $('files-info').textContent = articleFiles.length ? `已选 ${articleFiles.length} 篇` : '未选文件';
+  $('files-list').innerHTML = articleFiles.map((f, i) =>
+    `<div class="mini" style="padding:2px 0">${i+1}. ${esc(f.split('/').pop())} <span class="del" data-del="${i}" style="cursor:pointer;color:var(--danger)">删除</span></div>`
+  ).join('');
+  $('files-list').querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+    articleFiles.splice(+b.dataset.del, 1); renderArticleFiles(); if (articleFiles.length) preview(articleFiles[0]);
+  });
 }
 
-async function parse() {
-  const filePath = $('in-file').value.trim();
-  if (!filePath) return;
+async function preview(filePath) {
   $('content-preview').textContent = '解析中…';
   const r = await (await fetch('/api/article/parse', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({ filePath }) })).json();
   if (!r.ok) { $('content-preview').textContent = '❌ ' + (r.reason || '解析失败'); return; }
-  $('in-title').value = r.title || '';
-  $('in-cover').value = r.cover || '';
-  $('cover-info').textContent = r.cover ? '' : '（未解析到封面）';
-  contentHtml = r.contentHtml || '';
-  contentText = r.text || '';
-  $('content-info').textContent = `约 ${r.charCount} 字 · HTML ${contentHtml.length} 字符`;
-  // 直接渲染完整 HTML（证明格式已完整保留；发布时按原 HTML 写入平台）
-  $('content-preview').innerHTML = contentHtml || '（空）';
+  firstTitle = r.title || '';
+  $('title-preview').textContent = $('in-prefix').value.trim() + firstTitle;
+  $('content-info').textContent = `约 ${r.charCount} 字 · ${r.styleSource === 'copy-button' ? '样式：复制全文按钮（完整还原）' : r.styled ? '样式：已内联' : '无样式（需本机 Chrome）'}`;
+  const html = r.contentHtml || '';
+  $('content-preview').innerHTML = html ? `<div style="background:#fff;color:#1f2328;padding:14px;border-radius:6px">${html}</div>` : '（空）';
 }
 
 async function distribute() {
   if (!selected.size) return alert('先勾选至少一个平台');
-  if (!contentHtml) return alert('先选一个 HTML 文件并解析出正文');
+  if (!articleFiles.length) return alert('先选至少一个 HTML 文件');
   const ids = [...selected];
-  const title = $('in-title').value.trim();
-  const cover = $('in-cover').value.trim() || null;
-  if (!confirm(`将打开 ${ids.length} 个平台的编辑器并预填（草稿优先，不会自动发布）。继续？`)) return;
-  $('results').innerHTML = '<p class="mini">正在打开各平台编辑器…</p>';
+  const titlePrefix = $('in-prefix').value.trim();
+  const mode = document.querySelector('input[name="pubmode"]:checked')?.value || 'prefill';
+  if (!confirm(`将把 ${articleFiles.length} 篇文章分发到 ${ids.length} 个平台（草稿优先，不会自动发布）。继续？`)) return;
+  $('results').innerHTML = '<p class="mini">正在逐篇解析 + 打开各平台编辑器…（篇数多需耐心等）</p>';
   let data;
   try {
     data = await (await fetch('/api/publish-article', {
       method:'POST', headers:{'content-type':'application/json'},
-      body: JSON.stringify({ ids, title, contentHtml, text: contentText, cover, filePath: $('in-file').value.trim() }),
+      body: JSON.stringify({ ids, files: articleFiles, titlePrefix, mode }),
     })).json();
   } catch (e) { $('results').innerHTML = `<p class="mini">请求失败：${esc(e.message)}</p>`; return; }
   if (!data.ok) { $('results').innerHTML = `<div class="res bad"><span class="dot r"></span>${esc(data.reason)}</div>`; return; }
-  $('results').innerHTML = data.results.map(r => {
-    const dot = r.filled ? 'g' : r.ok ? 'y' : 'r';
-    return `<div class="res ${r.ok?'ok':'bad'}"><span class="dot ${dot}"></span><span class="n">${esc(r.name)}</span>${esc(r.detail)}</div>`;
+  $('results').innerHTML = (data.batch || []).map(b => {
+    const rows = (b.results || []).map(r => {
+      const dot = (r.draft || r.filled) ? 'g' : r.ok ? 'y' : 'r';
+      return `<div class="res ${r.ok?'ok':'bad'}" style="margin-left:14px"><span class="dot ${dot}"></span><span class="n">${esc(r.name)}</span>${esc(r.detail)}</div>`;
+    }).join('');
+    return `<div style="margin-bottom:10px"><div class="mini" style="color:var(--txt);font-weight:600;margin-bottom:4px">📄 ${esc(b.file)}｜${esc(b.title||'')}</div>${rows}</div>`;
   }).join('');
 }
 
